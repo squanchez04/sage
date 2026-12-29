@@ -20,7 +20,9 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
 
 async def check_limit(req: AskRequest, request: Request) -> None:
-    visitor = request.client.host if request.client else "unknown"
+    visitor = request.headers.get("cf-connecting-ip")
+    if visitor is None:
+        visitor = request.client.host if request.client else "unknown"
     problem = limiter.use(visitor)
     if problem:
         raise HTTPException(429, detail=problem)
