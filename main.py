@@ -1,12 +1,11 @@
-import asyncio
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from typing import Literal
 from agent import run_agent, stream_agent
-import json
 from fastapi.responses import StreamingResponse
+import json, asyncio
 
 app = FastAPI()
 app.mount("/static", StaticFiles(directory="static"))
@@ -19,6 +18,7 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
     services: Literal["checkout","payments"] | None = None
 
+# can be removed later as we are streaming the llm responses now using /ask/stream endpoint
 class AskResponse(BaseModel):
     answer: str
 
@@ -26,6 +26,7 @@ class AskResponse(BaseModel):
 async def health() -> dict[str, str]:
     return {"status":"ok"}
 
+# can be removed later as we are streaming the llm responses now using /ask/stream endpoint
 @app.post("/ask")
 async def ask(req: AskRequest) -> AskResponse:
     try:
@@ -38,7 +39,12 @@ async def ask(req: AskRequest) -> AskResponse:
 @app.post("/ask/stream")
 async def ask_stream(req: AskRequest) -> StreamingResponse:
     async def events():
-        async for event in stream_agent(req.question):
-            yield f"data: {json.dumps(event)}\n\n"
+        try:
+            async with asyncio.timeout(60):
+                async for event in stream_agent(req.question):
+                    yield f"data: {json.dumps(event)}\n\n"
+        except TimeoutError:
+            error = {"type": "error", "text": "The agent ran out of time."}
+            yield f"data: {json.dumps(error)}\n\n"
     return StreamingResponse(events(), media_type="text/event-stream")
 

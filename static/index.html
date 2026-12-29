@@ -21,6 +21,10 @@
   #error { margin-top: 20px; color: var(--bad); white-space: pre-wrap; overflow-wrap: anywhere; }
   #steps { margin: 20px 0 0; padding-left: 24px; color: var(--muted); font-size: 14px; }
   #steps code { overflow-wrap: anywhere; }
+  #steps .thinking { list-style: none; counter-increment: list-item 0; margin: 8px 0; }
+  .thinking summary { cursor: pointer; }
+  .thinking div { margin-top: 4px; padding-left: 12px; border-left: 2px solid var(--line);
+                  white-space: pre-wrap; overflow-wrap: anywhere; }
   #answer { margin-top: 24px; overflow-wrap: anywhere; }
   #answer h1, #answer h2, #answer h3 { font-size: 18px; margin: 24px 0 8px; }
   #answer table { display: block; overflow-x: auto; border-collapse: collapse; }
@@ -54,8 +58,42 @@ const $ = (id) => document.getElementById(id);
 // the browser call whatever URL the answer contains.
 const markdown = window.markdownit({ html: false }).disable("image");
 
+let answerText = "";      // the answer so far
+let renderTimer = null;   // set while a redraw is waiting
+let thinkingBody = null;  // the thinking block that new pieces go into
+
+function drawAnswer() {
+  clearTimeout(renderTimer);
+  renderTimer = null;
+  $("answer").innerHTML = markdown.render(answerText);
+}
+
 function showAnswer(text) {
-  $("answer").innerHTML = markdown.render(text);
+  answerText = text;
+  drawAnswer();
+}
+
+// Pieces arrive many times a second, so redraw at most every 80 ms.
+function addToAnswer(text) {
+  answerText += text;
+  renderTimer ??= setTimeout(drawAnswer, 80);
+}
+
+function addToThinking(text) {
+  if (!thinkingBody) {
+    text = text.trimStart();
+    if (!text) return;
+    thinkingBody = addBlock("Thinking");
+  }
+  thinkingBody.append(text); // a string is added as plain text, never as HTML
+}
+
+// A tool call means the text so far was a note from this step, not the final
+// answer, so move it up into the steps. New thinking gets its own block.
+function endStep() {
+  if (answerText.trim()) addBlock("Note").append(answerText.trim());
+  showAnswer("");
+  thinkingBody = null;
 }
 
 function showStep(event) {
@@ -64,6 +102,21 @@ function showStep(event) {
   code.textContent = typeof event.args === "string" ? event.args : JSON.stringify(event.args ?? "");
   li.append(event.name + " ", code);
   $("steps").append(li);
+}
+
+// Adds a collapsible block to the steps and returns the element for its text.
+function addBlock(title) {
+  const li = document.createElement("li");
+  li.className = "thinking";
+  const details = document.createElement("details");
+  details.open = true;
+  const summary = document.createElement("summary");
+  summary.textContent = title;
+  const body = document.createElement("div");
+  details.append(summary, body);
+  li.append(details);
+  $("steps").append(li);
+  return body;
 }
 
 async function errorText(res) {
@@ -90,13 +143,22 @@ async function readStream(res) {
       const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("\n");
       if (!data.trim()) continue;
       const event = JSON.parse(data);
-      if (event.type === "tool") showStep(event);
+      // Piece by piece
+      if (event.type === "thinking_delta") addToThinking(event.text);
+      if (event.type === "answer_delta") addToAnswer(event.text);
+      if (event.type === "done") finished = answerText.trim() !== "";
+      // Whole messages
+      if (event.type === "thinking") addBlock("Thinking").append(event.text.trim());
+      if (event.type === "tool") { endStep(); showStep(event); }
       if (event.type === "answer") { showAnswer(event.text); finished = true; }
       if (event.type === "error") throw new Error(event.text);
     }
     if (done) break;
   }
-  if (!finished) throw new Error("The stream ended without an answer.");
+  drawAnswer();
+  if (!finished) {
+    throw new Error(answerText ? "The stream ended early, so this answer may be cut off." : "The stream ended without an answer.");
+  }
 }
 
 async function ask(question) {
@@ -120,7 +182,8 @@ $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("error").textContent = "";
   $("steps").replaceChildren();
-  $("answer").replaceChildren();
+  showAnswer("");
+  thinkingBody = null;
   $("ask").disabled = true;
 
   const start = Date.now();
