@@ -10,16 +10,18 @@ load_dotenv()
 MODEL = "deepseek-flash"
 SYSTEM_PROMPT = (
     "You investigate incidents. Use tools whenever needed for answers. "
-    "Separate facts found by tools from assumptions. Never state an assumption as fact. "
-    "Don't repeat a query for data you already have. "
     "Only help with incidents, services, logs, deploys and runbooks. "
     "For anything else, say in one sentence that you can't help with it. Don't answer the question. "
-    "Keep your tone very natural, day to day human conversation."
-    "Before recommending a fix, search the runbooks. If none matches the problem, say so. "
+    "Separate facts found by tools from assumptions. Never state an assumption as fact. "
+    "Intent and causes the data doesn't show, such as whether a change was a mistake, are assumptions. "
+    "Before recommending a fix, search the runbooks once per problem. "
+    "If none matches the problem, say so. "
+    "Don't repeat a query or search for data you already have. "
+    "Keep your tone very natural, like day to day human conversation."
 )
 
 class SearchDBArgs(BaseModel):
-    query: str = Field(min_length=2, max_length=1000, description="A read only SQL query")
+    sql: str = Field(min_length=2, max_length=1000, description="A read-only SQLite query")
 
 def query_db(sql: str) -> str:
     conn = sqlite3.connect("file:incidents.db?mode=ro", uri=True)
@@ -32,34 +34,34 @@ def query_db(sql: str) -> str:
         conn.close()
 
 async def search_db(args: SearchDBArgs) -> str:
-    return await asyncio.to_thread(query_db, args.query)
+    return await asyncio.to_thread(query_db, args.sql)
 
-class SearchRunbookArgs(BaseModel):
-    query: str = Field(min_length=2, max_length=500, description="Find the specific fix for an error which is not available")
+class SearchRunbooksArgs(BaseModel):
+    query: str = Field(min_length=2, max_length=500, description="The symptom or error message, e.g. 'connection pool exhausted'")
 
-async def search_runbooks(args: SearchRunbookArgs) -> str:
+async def search_runbooks(args: SearchRunbooksArgs) -> str:
     results = await asyncio.to_thread(search, args.query)
     if not results:
         return "No matching runbook found"
     return "\n\n---\n\n".join(doc for _, doc in results)
 
-TOOLS = {
+TOOL_HANDLERS = {
     "search_db": (SearchDBArgs, search_db),
-    "search_runbooks": (SearchRunbookArgs, search_runbooks)
+    "search_runbooks": (SearchRunbooksArgs, search_runbooks)
 }
 
 async def run_tool(name: str, raw_args: str) -> str:
     # execute the db call
-    if name not in TOOLS:
+    if name not in TOOL_HANDLERS:
         return f"Unknown tool: {name}"
-    schema, func = TOOLS[name]
+    schema, func = TOOL_HANDLERS[name]
     try:
         args = schema.model_validate_json(raw_args)
     except ValidationError as e:
         return f"Invalid arguments: {e}"
     return await func(args)
 
-tools = [
+TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
@@ -72,8 +74,8 @@ tools = [
         "type": "function",
         "function": {
             "name": "search_runbooks",
-            "description": "Run a read-only runbook query. To get the fix related to any service errors",
-            "parameters": SearchRunbookArgs.model_json_schema()
+            "description": "Search the runbooks for the documented fix for a problem. Returns the matching runbooks, or says that none matched.",
+            "parameters": SearchRunbooksArgs.model_json_schema()
         }
     }
 ]
@@ -81,7 +83,7 @@ tools = [
 client = AsyncOpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url="https://api.deepseek.com")
 
 # can be removed later as we are streaming the llm responses now using /ask/stream endpoint
-async def run_agent(question: str, max_steps: int=8) -> str:
+async def run_agent(question: str, max_steps: int = 8) -> str:
     messages = [
         { "role": "system", "content": SYSTEM_PROMPT },
         { "role": "user", "content": question }
@@ -89,7 +91,7 @@ async def run_agent(question: str, max_steps: int=8) -> str:
 
     for _ in range(max_steps):
         resp = await client.chat.completions.create(
-            model=MODEL, messages=messages, tools=tools
+            model=MODEL, messages=messages, tools=TOOL_SCHEMAS
         )
         msg = resp.choices[0].message
         messages.append(msg)
@@ -103,7 +105,7 @@ async def run_agent(question: str, max_steps: int=8) -> str:
     return f"Stopped: too many steps"        
 
 
-async def stream_agent(question: str, max_steps: int=8) -> AsyncIterator[dict]:
+async def stream_agent(question: str, max_steps: int = 8) -> AsyncIterator[dict]:
     messages = [
         { 
             "role": "system", 
@@ -117,7 +119,7 @@ async def stream_agent(question: str, max_steps: int=8) -> AsyncIterator[dict]:
 
     for _ in range(max_steps):
         resp = await client.chat.completions.create(
-            model=MODEL, messages=messages, tools=tools
+            model=MODEL, messages=messages, tools=TOOL_SCHEMAS
         )
         
         msg = resp.choices[0].message

@@ -16,7 +16,6 @@ async def index() -> FileResponse:
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
-    services: Literal["checkout","payments"] | None = None
 
 # can be removed later as we are streaming the llm responses now using /ask/stream endpoint
 class AskResponse(BaseModel):
