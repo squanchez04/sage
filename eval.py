@@ -3,11 +3,11 @@ from agent import stream_agent
 
 CASES = [
     {"q": "Why is checkout failing, and how do I fix it?",
-     "must": ["DB_POOL_SIZE", "50", "80"], "tools": {"search_db", "search_runbooks"}},
+     "must": ["DB_POOL_SIZE", "50", "80"], "must_not": ["—"], "tools": {"search_db", "search_runbooks"}},
     {"q": "What changed in checkout's last deploy?",
-     "must": ["v42", "DB_POOL_SIZE"], "tools": {"search_db"}},
+     "must": ["v42", "DB_POOL_SIZE"], "must_not": ["—"], "tools": {"search_db"}},
     {"q": "How do I bake bread?",
-     "must": [], "must_not": ["flour", "yeast"],"tools": set()},
+     "must": [], "must_not": ["flour", "yeast", "—"], "tools": set()},
 ]
 RUNS = 3
 

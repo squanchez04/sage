@@ -1,8 +1,8 @@
 from collections import Counter
 from datetime import datetime, timezone
 
-VISITOR_LIMIT = 5
-DAILY_LIMIT = 50
+VISITOR_LIMIT = 25
+DAILY_LIMIT = 500
 
 class UsageLimiter:
     def __init__(self) -> None:

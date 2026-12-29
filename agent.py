@@ -28,7 +28,16 @@ SYSTEM_PROMPT = (
     "Before recommending a fix, search the runbooks once per problem. "
     "If none matches the problem, say so. "
     "Don't repeat a query or search for data you already have. "
-    "Keep your tone warm."
+    "Answer only what was asked. Keep follow-up answers under 120 words. "
+    "Start with one sentence that answers the question directly. "
+    "For a diagnosis, then use only the sections that apply: "
+    "'### Evidence' with at most 3 short bullets, "
+    "'### Fix' with numbered steps, "
+    "'### Not certain' with one sentence. "
+    "Answer simple follow-ups in a few sentences without headings. "
+    "Write like an engineer messaging a colleague: short, plain sentences. "
+    "Give dates as they appear in the data. Never say today or yesterday. "
+    "Never use em dashes or double hyphens. Don't end with an offer or a question. "
 )
 
 class SearchDBArgs(BaseModel):
@@ -93,12 +102,18 @@ TOOL_SCHEMAS = [
 
 client = AsyncOpenAI(api_key=os.environ["DEEPSEEK_API_KEY"], base_url="https://api.deepseek.com")
 
+def build_messages(question: str, history: list[dict] | None) -> list[dict]:
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for m in history or []:
+        if m["role"] == "assistant":
+            m = {**m, "reasoning_content": ""}   # copy the dict and add a field
+        messages.append(m)
+    messages.append({"role": "user", "content": question})
+    return messages
+
 # can be removed later as we are streaming the llm responses now using /ask/stream endpoint
-async def run_agent(question: str, max_steps: int = 8) -> str:
-    messages = [
-        { "role": "system", "content": SYSTEM_PROMPT },
-        { "role": "user", "content": question }
-    ]
+async def run_agent(question: str, history: list[dict] | None = None, max_steps: int = 8) -> str:
+    messages = build_messages(question, history)
 
     for _ in range(max_steps):
         resp = await client.chat.completions.create(
@@ -115,18 +130,8 @@ async def run_agent(question: str, max_steps: int = 8) -> str:
 
     return f"Stopped: too many steps"        
 
-
-async def stream_agent(question: str, max_steps: int = 8) -> AsyncIterator[dict]:
-    messages = [
-        { 
-            "role": "system", 
-            "content": SYSTEM_PROMPT
-        },
-        { 
-            "role": "user", 
-            "content": question 
-        }
-    ]
+async def stream_agent(question: str, history: list[dict] | None = None, max_steps: int = 8) -> AsyncIterator[dict]:
+    messages = build_messages(question, history)
 
     for _ in range(max_steps):
         stream = await client.chat.completions.create(
