@@ -1,3 +1,4 @@
+import json, asyncio
 from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -6,9 +7,20 @@ from agent import run_agent, stream_agent
 from fastapi.responses import StreamingResponse
 from limits import UsageLimiter
 from typing import Literal
-import json, asyncio
+from contextlib import asynccontextmanager
+from logs import router as logs_router
+from context import ToolContext
+from db import open_db
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    async with open_db() as pool:
+        app.state.db = pool
+        app.state.ctx = ToolContext(db=pool)
+        yield
+
+app = FastAPI(lifespan=lifespan)
+app.include_router(logs_router)
 limiter = UsageLimiter()
 
 app.mount("/static", StaticFiles(directory="static"))
@@ -43,22 +55,22 @@ async def health() -> dict[str, str]:
 
 # can be removed later as we are streaming the llm responses now using /ask/stream endpoint
 @app.post("/ask", dependencies=[Depends(check_limit)])
-async def ask(req: AskRequest) -> AskResponse:
+async def ask(req: AskRequest, request: Request) -> AskResponse:
     try:
         async with asyncio.timeout(60):
             history = [m.model_dump() for m in req.history]
-            res = await run_agent(req.question, history)
+            res = await run_agent(request.app.state.ctx, req.question, history)
     except TimeoutError:
         raise HTTPException(504)
     return AskResponse(answer=res)
 
 @app.post("/ask/stream", dependencies=[Depends(check_limit)])
-async def ask_stream(req: AskRequest) -> StreamingResponse:
+async def ask_stream(req: AskRequest, request: Request) -> StreamingResponse:
     async def events():
         try:
             async with asyncio.timeout(60):
                 history = [m.model_dump() for m in req.history]
-                async for event in stream_agent(req.question, history):
+                async for event in stream_agent(request.app.state.ctx, req.question, history):
                     yield f"data: {json.dumps(event)}\n\n"
         except TimeoutError:
             error = {"type": "error", "text": "Sage ran out of time."}

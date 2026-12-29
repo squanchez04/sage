@@ -2,8 +2,10 @@ from pydantic import BaseModel, Field, ValidationError
 from openai import AsyncOpenAI
 from dotenv import load_dotenv
 from collections.abc import AsyncIterator
-import sqlite3, asyncio, os
+import asyncio, os, asyncpg
 from runbooks import search
+from context import ToolContext
+from incidents import SearchLogsArgs, ListDeploysArgs, search_logs, list_deploys
 
 load_dotenv()
 
@@ -27,7 +29,7 @@ SYSTEM_PROMPT = (
     "Intent and causes the data doesn't show, such as whether a change was a mistake, are assumptions. "
     "Before recommending a fix, search the runbooks once per problem. "
     "If none matches the problem, say so. "
-    "Don't repeat a query or search for data you already have. "
+    "Don't repeat a tool call or search for data you already have. "
     "Answer only what was asked. Keep follow-up answers under 120 words. "
     "Start with one sentence that answers the question directly. "
     "For a diagnosis, then use only the sections that apply: "
@@ -40,38 +42,22 @@ SYSTEM_PROMPT = (
     "Never use em dashes or double hyphens. Don't end with an offer or a question. "
 )
 
-class SearchDBArgs(BaseModel):
-    sql: str = Field(min_length=2, max_length=1000, description="A read-only SQLite query")
-
-def query_db(sql: str) -> str:
-    conn = sqlite3.connect("file:incidents.db?mode=ro", uri=True)
-    try:
-        rows = conn.execute(sql).fetchmany(50)
-        return str(rows) if rows else "No rows found"
-    except sqlite3.Error as e:
-        return f"SQL error: {e}"
-    finally:
-        conn.close()
-
-async def search_db(args: SearchDBArgs) -> str:
-    return await asyncio.to_thread(query_db, args.sql)
-
 class SearchRunbooksArgs(BaseModel):
     query: str = Field(min_length=2, max_length=500, description="The symptom or error message, e.g. 'connection pool exhausted'")
 
-async def search_runbooks(args: SearchRunbooksArgs) -> str:
+async def search_runbooks(ctx: ToolContext, args: SearchRunbooksArgs) -> str:
     results = await asyncio.to_thread(search, args.query)
     if not results:
         return "No matching runbook found"
     return "\n\n---\n\n".join(doc for _, doc in results)
 
 TOOL_HANDLERS = {
-    "search_db": (SearchDBArgs, search_db),
-    "search_runbooks": (SearchRunbooksArgs, search_runbooks)
+    "search_runbooks": (SearchRunbooksArgs, search_runbooks),
+    "search_logs": (SearchLogsArgs, search_logs),
+    "list_deploys": (ListDeploysArgs, list_deploys),
 }
 
-async def run_tool(name: str, raw_args: str) -> str:
-    # execute the db call
+async def run_tool(ctx: ToolContext, name: str, raw_args: str) -> str:
     if name not in TOOL_HANDLERS:
         return f"Unknown tool: {name}"
     schema, func = TOOL_HANDLERS[name]
@@ -79,15 +65,26 @@ async def run_tool(name: str, raw_args: str) -> str:
         args = schema.model_validate_json(raw_args)
     except ValidationError as e:
         return f"Invalid arguments: {e}"
-    return await func(args)
+    try:
+        return await func(ctx, args)
+    except (asyncpg.PostgresError, OSError) as e:
+        return f"Database error: {type(e).__name__}"
 
 TOOL_SCHEMAS = [
     {
         "type": "function",
         "function": {
-            "name": "search_db",
-            "description": "Run a read-only SQLite query. Tables: logs(ts, service, level, message), deploys(ts, service, version, change)",
-            "parameters": SearchDBArgs.model_json_schema()
+            "name": "search_logs",
+            "description": "Search service logs, newest first. All filters are optional.",
+            "parameters": SearchLogsArgs.model_json_schema()
+        }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_deploys",
+            "description": "List deploys with the version and what changed, newest first.",
+            "parameters": ListDeploysArgs.model_json_schema()
         }
     },
     {
@@ -112,7 +109,7 @@ def build_messages(question: str, history: list[dict] | None) -> list[dict]:
     return messages
 
 # can be removed later as we are streaming the llm responses now using /ask/stream endpoint
-async def run_agent(question: str, history: list[dict] | None = None, max_steps: int = 8) -> str:
+async def run_agent(ctx: ToolContext, question: str, history: list[dict] | None = None, max_steps: int = 8) -> str:
     messages = build_messages(question, history)
 
     for _ in range(max_steps):
@@ -125,12 +122,12 @@ async def run_agent(question: str, history: list[dict] | None = None, max_steps:
             return msg.content or ""
         
         for call in msg.tool_calls:
-            result = await run_tool(call.function.name, call.function.arguments)
+            result = await run_tool(ctx, call.function.name, call.function.arguments)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
     return f"Stopped: too many steps"        
 
-async def stream_agent(question: str, history: list[dict] | None = None, max_steps: int = 8) -> AsyncIterator[dict]:
+async def stream_agent(ctx: ToolContext, question: str, history: list[dict] | None = None, max_steps: int = 8) -> AsyncIterator[dict]:
     messages = build_messages(question, history)
 
     for _ in range(max_steps):
@@ -196,7 +193,7 @@ async def stream_agent(question: str, history: list[dict] | None = None, max_ste
 
         for call in calls.values():
             yield {"type": "tool", "name": call["name"], "args": call["args"]}
-            result = await run_tool(call["name"], call["args"])
+            result = await run_tool(ctx, call["name"], call["args"])
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
 
     yield {"type": "error", "text": "Stopped: too many steps"}
