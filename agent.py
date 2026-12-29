@@ -8,6 +8,17 @@ from runbooks import search
 load_dotenv()
 
 MODEL = "deepseek-flash"
+THINKING = os.getenv("THINKING", "high")
+if THINKING not in ("off", "low", "high", "max"):
+    raise ValueError(f"Invalid THINKING value: {THINKING}")
+
+if THINKING == "off":
+    THINKING_ARGS = {"extra_body": {"thinking": {"type": "disabled"}}}
+else:
+    THINKING_ARGS = {
+        "reasoning_effort": THINKING,
+        "extra_body": {"thinking": {"type": "enabled"}},
+    }
 SYSTEM_PROMPT = (
     "You investigate incidents. Use tools whenever needed for answers. "
     "Only help with incidents, services, logs, deploys and runbooks. "
@@ -17,7 +28,7 @@ SYSTEM_PROMPT = (
     "Before recommending a fix, search the runbooks once per problem. "
     "If none matches the problem, say so. "
     "Don't repeat a query or search for data you already have. "
-    "Keep your tone very natural, like day to day human conversation."
+    "Keep your tone warm."
 )
 
 class SearchDBArgs(BaseModel):
@@ -91,7 +102,7 @@ async def run_agent(question: str, max_steps: int = 8) -> str:
 
     for _ in range(max_steps):
         resp = await client.chat.completions.create(
-            model=MODEL, messages=messages, tools=TOOL_SCHEMAS
+            model=MODEL, messages=messages, tools=TOOL_SCHEMAS, **THINKING_ARGS
         )
         msg = resp.choices[0].message
         messages.append(msg)
@@ -120,7 +131,7 @@ async def stream_agent(question: str, max_steps: int = 8) -> AsyncIterator[dict]
     for _ in range(max_steps):
         stream = await client.chat.completions.create(
             model=MODEL, messages=messages, tools=TOOL_SCHEMAS,
-            max_tokens=4000, stream=True
+            max_tokens=4000, stream=True, **THINKING_ARGS
         )
 
         content, reasoning, finish_reason = "", "", None

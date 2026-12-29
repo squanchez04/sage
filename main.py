@@ -1,12 +1,15 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from agent import run_agent, stream_agent
 from fastapi.responses import StreamingResponse
+from limits import UsageLimiter
 import json, asyncio
 
 app = FastAPI()
+limiter = UsageLimiter()
+
 app.mount("/static", StaticFiles(directory="static"))
 
 @app.get("/")
@@ -15,6 +18,12 @@ async def index() -> FileResponse:
 
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=500)
+
+async def check_limit(req: AskRequest, request: Request) -> None:
+    visitor = request.client.host if request.client else "unknown"
+    problem = limiter.use(visitor)
+    if problem:
+        raise HTTPException(429, detail=problem)
 
 # can be removed later as we are streaming the llm responses now using /ask/stream endpoint
 class AskResponse(BaseModel):
@@ -25,7 +34,7 @@ async def health() -> dict[str, str]:
     return {"status":"ok"}
 
 # can be removed later as we are streaming the llm responses now using /ask/stream endpoint
-@app.post("/ask")
+@app.post("/ask", dependencies=[Depends(check_limit)])
 async def ask(req: AskRequest) -> AskResponse:
     try:
         async with asyncio.timeout(60):
@@ -34,7 +43,7 @@ async def ask(req: AskRequest) -> AskResponse:
         raise HTTPException(504)
     return AskResponse(answer=res)
 
-@app.post("/ask/stream")
+@app.post("/ask/stream", dependencies=[Depends(check_limit)])
 async def ask_stream(req: AskRequest) -> StreamingResponse:
     async def events():
         try:
