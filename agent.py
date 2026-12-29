@@ -118,27 +118,69 @@ async def stream_agent(question: str, max_steps: int = 8) -> AsyncIterator[dict]
     ]
 
     for _ in range(max_steps):
-        resp = await client.chat.completions.create(
-            model=MODEL, messages=messages, tools=TOOL_SCHEMAS
+        stream = await client.chat.completions.create(
+            model=MODEL, messages=messages, tools=TOOL_SCHEMAS,
+            max_tokens=4000, stream=True
         )
-        
-        msg = resp.choices[0].message
-        messages.append(msg)
-        if not msg.tool_calls:
-            yield {"type": "answer", "text": msg.content or ""}
+
+        content, reasoning, finish_reason = "", "", None
+        calls: dict[int, dict] = {}  # index -> the tool call built so far
+
+        async for chunk in stream:
+            if not chunk.choices:
+                continue
+            choice = chunk.choices[0]
+            finish_reason = choice.finish_reason or finish_reason
+            delta = choice.delta
+
+            # reasoning_content is DeepSeek's own field, so the SDK type doesn't declare it
+            thinking = getattr(delta, "reasoning_content", None)
+            if thinking:
+                reasoning += thinking
+                yield {"type": "thinking_delta", "text": thinking}
+            if delta.content:
+                content += delta.content
+                yield {"type": "answer_delta", "text": delta.content}
+
+            # id and name come in a call's first piece, the arguments arrive in bits
+            for part in delta.tool_calls or []:
+                call = calls.setdefault(part.index, {"id": "", "name": "", "args": ""})
+                if part.id:
+                    call["id"] = part.id
+                if part.function and part.function.name:
+                    call["name"] = part.function.name
+                if part.function and part.function.arguments:
+                    call["args"] += part.function.arguments
+
+        if finish_reason == "length":
+            yield {"type": "error", "text": "The reply hit the token limit and was cut off."}
+            return
+        if finish_reason not in ("stop", "tool_calls"):
+            yield {"type": "error", "text": f"The model stopped early ({finish_reason})."}
+            return
+        if not calls:
+            yield {"type": "done"}
             return
 
-        # only reached when the LLM wants a tool
-        thinking = getattr(msg, "reasoning_content", None) or msg.content
-        if thinking:
-            yield {"type": "thinking", "text": thinking}
-        
-        # get the result for all the tool calls and append into the message which would be sent back to the model
-        # but here as we are calling the tools we are streaming the tool call and it's response to the client
-        for call in msg.tool_calls:
-            yield {"type": "tool", "name": call.function.name, "args": call.function.arguments}
-            result = await run_tool(call.function.name, call.function.arguments)
-            messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
+        # rebuild the assistant message: tool results must follow the tool_calls they answer,
+        # and DeepSeek rejects the next request if reasoning_content is missing
+        messages.append({
+            "role": "assistant",
+            "content": content,
+            "reasoning_content": reasoning,
+            "tool_calls": [
+                {
+                    "id": call["id"],
+                    "type": "function",
+                    "function": {"name": call["name"], "arguments": call["args"]}
+                }
+                for call in calls.values()
+            ]
+        })
 
-    yield {"type": "error", "text": "Stopped to many steps"}
+        for call in calls.values():
+            yield {"type": "tool", "name": call["name"], "args": call["args"]}
+            result = await run_tool(call["name"], call["args"])
+            messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
 
+    yield {"type": "error", "text": "Stopped: too many steps"}

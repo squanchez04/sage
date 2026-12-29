@@ -2,7 +2,6 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from typing import Literal
 from agent import run_agent, stream_agent
 from fastapi.responses import StreamingResponse
 import json, asyncio
