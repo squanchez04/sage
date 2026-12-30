@@ -774,8 +774,8 @@ function drawDemo() {
     state = "No answer";
     text = error;
   } else if (stopped) {
-    state = "Broken";
-    text = "Still broken, but the fake shoppers have stopped ordering.";
+    state = "Not fixed yet";
+    text = "The shoppers left, but the problem is still there. Ask Sage why, or send shoppers to see it fail again.";
   } else if (broken) {
     state = "Failing";
     text = fresh ? "The first errors are on their way to Sage…" : "Orders are failing. It repairs itself within 15 minutes.";
