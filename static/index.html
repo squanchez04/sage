@@ -8,6 +8,10 @@
 <script>
   // Before the page is drawn, so that a saved theme never flashes the other one first.
   try { document.documentElement.style.colorScheme = localStorage.getItem("theme") ?? ""; } catch {}
+  // The left column starts open on a wide window, unless the reader closed it last time.
+  let sideClosed = innerWidth < 960;
+  try { sideClosed ||= localStorage.getItem("side") === "closed"; } catch {}
+  document.documentElement.classList.toggle("side-closed", sideClosed);
 </script>
 <style>
   :root {
@@ -50,22 +54,46 @@
   #new-chat { padding-right: 12px; }
   .actions button:hover { background: var(--raised); color: var(--strong); }
 
-  /* The demo bar: what checkout is doing, and a button to break it */
-  #demo { flex: none; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.45; }
-  #demo .column { display: flex; align-items: center; gap: 10px; min-height: 52px; padding-block: 8px; }
-  #demo-text { flex: 1; margin: 0; font-variant-numeric: tabular-nums; }
-  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  /* The left column holds the demo controls, one group per topic. On a wide window it sits
+     beside the chat. On a narrow one it slides over it, so the chat never gets squeezed. */
+  #page { position: relative; display: flex; flex: 1; min-height: 0; }
+  #side { flex: none; width: 280px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); font-size: 15px; line-height: 1.5; }
+  .side-closed #side { display: none; }
+  #scrim { display: none; }
+  .group { padding: 20px; }
+  .group + .group { border-top: 1px solid var(--line); }
+  .group h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--strong); }
+  .group p { margin: 6px 0 0; text-wrap: pretty; }
+  #demo-status { display: flex; gap: 10px; margin-top: 16px; color: var(--strong); }
+  .dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--muted); }
   .healthy .dot { background: var(--accent); }
   .broken .dot { background: var(--bad); }
   .waiting .dot { animation: pulse 1.6s ease-in-out infinite; }
-  #demo button { flex: none; height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: transparent;
-                 font-weight: 500; white-space: nowrap; color: var(--strong); }
-  #demo button:hover { background: var(--raised); }
-  #demo button.ask { border-color: transparent; background: var(--tint); color: var(--on-tint); }
-  #demo button:disabled { opacity: .5; cursor: default; }
-  @media (prefers-reduced-motion: reduce) { .waiting .dot { animation: none; } }
+  #demo dl { margin: 12px 0 0; }
+  #demo dl div { display: flex; justify-content: space-between; margin-top: 4px; }
+  #demo dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--strong); }
+  .bar { height: 6px; margin-top: 10px; overflow: hidden; border-radius: 3px; background: var(--chip); }
+  .bar div { height: 100%; border-radius: 3px; background: var(--accent); transition: width .3s; }
+  .broken .bar div { background: var(--bad); }
+  .group button { display: block; width: 100%; height: 40px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px;
+                  background: transparent; font-weight: 500; color: var(--strong); }
+  #demo-main { margin-top: 20px; }
+  .group button:hover { background: var(--raised); }
+  .group button.ask { border-color: transparent; background: var(--tint); color: var(--on-tint); }
+  .group button:disabled { opacity: .5; cursor: default; }
+  .title { display: flex; align-items: center; gap: 12px; }
+  #side-toggle { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px;
+                 background: transparent; }
+  #side-toggle:hover { background: var(--raised); color: var(--strong); }
+  /* A red dot on the button while checkout is broken and the column is closed */
+  .side-closed #side-toggle.alert::after { content: ""; position: absolute; top: 5px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
+  @media (max-width: 959px) {
+    #side { position: absolute; inset: 0 auto 0 0; z-index: 2; width: min(300px, 85vw); }
+    :root:not(.side-closed) #scrim { display: block; position: absolute; inset: 0; z-index: 1; background: rgb(0 0 0 / .4); }
+  }
+  @media (prefers-reduced-motion: reduce) { .waiting .dot { animation: none; } .bar div { transition: none; } }
 
-  main { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
+  main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
   #chat { flex: 1 0 auto; display: flex; flex-direction: column; }
   #welcome { margin: auto 0; padding: 24px 0; }
   #welcome h2 { margin: 0 0 6px; font-size: 26px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: var(--strong); }
@@ -150,9 +178,14 @@
 </head>
 <body>
 <header>
+  <div class="title">
+  <button id="side-toggle" type="button" aria-controls="side" aria-label="Demo controls">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+  </button>
   <h1>
     <svg class="logo" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4f7f62"/><path d="M16 6.5V10" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="1.8" fill="#fff"/><rect x="7" y="10" width="18" height="14" rx="5" fill="#fff"/><circle cx="12.5" cy="17" r="2" fill="#4f7f62"/><circle cx="19.5" cy="17" r="2" fill="#4f7f62"/></svg>Sage
   </h1>
+  </div>
   <div class="actions">
     <button id="new-chat" type="button" hidden>
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat
@@ -165,13 +198,25 @@
   </div>
 </header>
 
-<section id="demo" aria-label="Checkout demo">
-  <div class="column">
-    <span class="dot" aria-hidden="true"></span>
-    <p id="demo-text"></p>
-    <button id="demo-button" type="button"></button>
-  </div>
-</section>
+<div id="page">
+<aside id="side" aria-label="Demo controls">
+  <section id="demo" class="group">
+    <h2>Checkout service</h2>
+    <p>A small demo service with fake shoppers. Break it, then ask Sage what went wrong. It repairs itself after 15 minutes.</p>
+    <div id="demo-status"><span class="dot" aria-hidden="true"></span><span id="demo-text"></span></div>
+    <div id="demo-numbers">
+      <div class="bar" aria-hidden="true"><div></div></div>
+      <dl>
+        <div><dt>Connections in use</dt><dd id="demo-connections"></dd></div>
+        <div><dt>Fake shoppers</dt><dd id="demo-shoppers"></dd></div>
+      </dl>
+    </div>
+    <button id="demo-main" type="button"></button>
+    <button id="demo-other" type="button"></button>
+  </section>
+  <!-- The next group, such as runbooks, is another <section class="group"> here -->
+</aside>
+<div id="scrim"></div>
 
 <main id="scroller">
   <div id="chat" class="column">
@@ -198,6 +243,7 @@
     </form>
   </footer>
 </main>
+</div>
 
 <div id="announce" class="sr-only" role="status"></div>
 
@@ -561,91 +607,160 @@ $("examples").addEventListener("click", (e) => {
 
 // The checkout demo. The page asks for checkout's status only after a click, and stops
 // when its fake shoppers stop, so an open tab doesn't keep the free services awake.
-const SHOPPERS_MS = 120_000;    // how long checkout's shoppers run after a break
+const WATCH_MS = 125_000;       // checkout's shoppers run for 2 minutes after a break
 const FIRST_LOGS_MS = 10_000;   // about how long its first errors take to reach Sage
+const WAKE_UP_MS = 90_000;      // a sleeping checkout needs about a minute to start
+const REPAIR_MS = 15 * 60_000;  // then checkout repairs itself, so an old status is wrong
 const POLL_MS = 5_000;
-const demo = { phase: "idle", status: null, error: "", brokenAt: 0, run: 0 }; // idle, starting, watching, stopped or failed
+const demo = {
+  busy: "",        // "Breaking checkout" or "Checking" while a click is being handled
+  busySince: 0,
+  status: null,    // checkout's last answer
+  error: "",
+  brokenAt: 0,     // when this page broke it
+  watching: false, // asking for the status every few seconds
+  run: 0,          // goes up with every click, so checks from an earlier one stop
+};
 
 function drawDemo() {
-  const { phase, status, error, brokenAt } = demo;
-  const waited = Date.now() - brokenAt;
-  let text = "Checkout is a small demo service. Break it, then ask Sage what went wrong.";
-  let button = "Break it", look = "";
+  const { busy, status, error, watching } = demo;
+  const broken = !busy && status?.broken;
+  const fresh = broken && watching && Date.now() - demo.brokenAt < FIRST_LOGS_MS;
+  const shopping = watching || status?.in_use > 0;
 
-  if (phase === "starting") {
-    text = waited < 3000 ? "Breaking checkout…" : "Waking checkout up. This can take a minute…";
-    look = "waiting";
-  } else if (phase === "failed") {
-    text = error;
-    button = "Try again";
-  } else if (phase === "watching" && !status.broken) {
-    text = `Checkout is healthy again, with ${status.in_use} of ${status.size} connections in use.`;
-    look = "healthy";
-  } else if (phase === "watching" && waited < FIRST_LOGS_MS) {
-    text = "Checkout is broken. Its first errors are on their way to Sage…";
-    button = "Ask Sage why";
-    look = "broken waiting";
-  } else if (phase === "watching") {
-    text = `Checkout is broken, with ${status.in_use} of ${status.size} connections in use.`;
-    button = "Ask Sage why";
-    look = "broken";
-  } else if (phase === "stopped" && status.broken) {
-    text = "Checkout is still broken, but its fake shoppers have stopped.";
-    button = "Restart them";
-    look = "broken";
+  let text = "Not checked yet";
+  if (busy) text = Date.now() - demo.busySince < 3000 ? `${busy}…` : "Waking checkout up. This can take a minute…";
+  else if (error) text = error;
+  else if (fresh) text = "Broken. The first errors are on their way to Sage…";
+  else if (broken) text = "Broken, and orders are failing";
+  else if (status) text = "Healthy";
+  if (broken && !shopping) text = "Broken, but no shoppers are ordering";
+
+  $("demo").classList.toggle("broken", Boolean(broken));
+  $("demo").classList.toggle("healthy", Boolean(!busy && !error && status && !broken));
+  $("demo").classList.toggle("waiting", Boolean(busy || fresh));
+  $("side-toggle").classList.toggle("alert", Boolean(broken));
+  $("demo-text").textContent = text;
+
+  $("demo-numbers").hidden = !status || Boolean(busy || error);
+  if (status) {
+    $("demo-connections").textContent = `${status.in_use} of ${status.size}`;
+    $("demo-shoppers").textContent = shopping ? "Ordering" : "Stopped";
+    $("demo").querySelector(".bar div").style.width = `${100 * status.in_use / status.size}%`;
   }
 
-  const asks = button === "Ask Sage why";
-  $("demo").className = look;
-  $("demo-text").textContent = text;
-  $("demo-button").textContent = button;
-  $("demo-button").classList.toggle("ask", asks);
-  $("demo-button").disabled = look.includes("waiting") || (asks && running !== null);
+  // The first button is always the next step, and the second one never moves.
+  const main = $("demo-main"), other = $("demo-other");
+  main.textContent = broken ? "Ask Sage why" : "Break it";
+  main.classList.toggle("ask", Boolean(broken));
+  main.disabled = Boolean(busy || fresh || (broken && running));
+  other.textContent = broken && !shopping ? "Send shoppers again" : "Check status";
+  other.disabled = Boolean(busy || watching);
 }
 
-async function breakCheckout() {
-  const run = ++demo.run; // stops the checks from an earlier break
-  Object.assign(demo, { phase: "starting", brokenAt: Date.now() });
+async function callDemo(path, method) {
+  const res = await fetch(path, { method });
+  if (res.ok) return res.json();
+  const body = await res.json().catch(() => ({}));
+  const err = new Error(body.detail ?? `Checkout can't be reached right now (${res.status}).`);
+  err.status = res.status;
+  throw err;
+}
+
+// Handles one click: shows that it's busy, then the new status or what went wrong.
+async function runDemo(busy, action) {
+  const run = ++demo.run;
+  Object.assign(demo, { busy, busySince: Date.now(), error: "", watching: false });
   const timer = setInterval(drawDemo, 1000);
   drawDemo();
   try {
-    const res = await fetch("/demo/break", { method: "POST" });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Could not break checkout (${res.status}).`);
-    Object.assign(demo, { phase: "watching", status: await res.json(), brokenAt: Date.now() });
-    $("announce").textContent = "Checkout is broken";
-    setTimeout(watchCheckout, POLL_MS, run);
+    demo.status = await action();
+    $("announce").textContent = demo.status.broken ? "Checkout is broken" : "Checkout is healthy";
   } catch (err) {
-    const text = err instanceof TypeError ? "Could not reach the server. Please try again." : err.message;
-    Object.assign(demo, { phase: "failed", error: text });
-    $("announce").textContent = text;
-  } finally {
-    clearInterval(timer);
-    drawDemo();
+    demo.status = null;
+    demo.error = err instanceof TypeError ? "Could not reach the server. Please try again." : err.message;
+    $("announce").textContent = demo.error;
   }
+  clearInterval(timer);
+  demo.busy = "";
+  drawDemo();
+  return run;
+}
+
+async function breakCheckout() {
+  const run = await runDemo("Breaking checkout", () => callDemo("/demo/break", "POST"));
+  if (!demo.status) return;
+  Object.assign(demo, { watching: true, brokenAt: Date.now() });
+  drawDemo();
+  setTimeout(watchCheckout, POLL_MS, run);
+  setTimeout(() => {
+    if (run !== demo.run) return;
+    demo.status = null;
+    drawDemo();
+  }, REPAIR_MS);
+}
+
+function checkCheckout() {
+  return runDemo("Checking", async () => {
+    while (true) {
+      try {
+        return await callDemo("/demo/status", "GET");
+      } catch (err) {
+        if (err.status !== 503 || Date.now() - demo.busySince > WAKE_UP_MS) throw err; // 503 means it may still be starting
+      }
+    }
+  });
 }
 
 async function watchCheckout(run) {
-  try {
-    const res = await fetch("/demo/status");
-    const status = res.ok ? await res.json() : null;
-    if (run !== demo.run) return;
-    if (status) {
-      const wasBroken = demo.status.broken;
-      demo.status = status;
-      if (wasBroken && !demo.status.broken) $("announce").textContent = "Checkout is healthy again";
-    }
-  } catch {} // one missed check doesn't matter, the next one follows
+  const status = await callDemo("/demo/status", "GET").catch(() => null); // one missed check doesn't matter
   if (run !== demo.run) return;
-  if (Date.now() - demo.brokenAt < SHOPPERS_MS) setTimeout(watchCheckout, POLL_MS, run);
-  else demo.phase = "stopped";
+  if (status) {
+    if (demo.status.broken && !status.broken) $("announce").textContent = "Checkout is healthy again";
+    demo.status = status;
+  }
+  demo.watching = Date.now() - demo.brokenAt < WATCH_MS;
+  if (demo.watching) setTimeout(watchCheckout, POLL_MS, run);
   drawDemo();
 }
 
-$("demo-button").addEventListener("click", (e) => {
-  if (e.target.classList.contains("ask")) send("Why is checkout failing, and how do I fix it?");
-  else if (demo.phase !== "starting") breakCheckout();
+$("demo-main").addEventListener("click", () => {
+  if (!demo.status?.broken) return breakCheckout();
+  if (narrow.matches) showSide(false); // the answer appears behind the column
+  send("Why is checkout failing, and how do I fix it?");
+});
+$("demo-other").addEventListener("click", () => {
+  if (demo.status?.broken && demo.status.in_use === 0) breakCheckout(); // it's already broken, so this only brings shoppers
+  else checkCheckout();
 });
 drawDemo();
+
+// The left column. On a narrow window it covers the chat, so it closes like a dialog.
+const narrow = matchMedia("(max-width: 959px)");
+const rootClass = document.documentElement.classList;
+
+function showSide(open) {
+  rootClass.toggle("side-closed", !open);
+  $("side-toggle").setAttribute("aria-expanded", open);
+  $("scroller").inert = open && narrow.matches;
+}
+$("side-toggle").addEventListener("click", () => {
+  const open = rootClass.contains("side-closed");
+  showSide(open);
+  if (!narrow.matches) try { localStorage.setItem("side", open ? "open" : "closed"); } catch {} // private windows may block this
+});
+$("scrim").addEventListener("click", () => showSide(false));
+addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !narrow.matches || rootClass.contains("side-closed")) return;
+  showSide(false);
+  $("side-toggle").focus();
+});
+narrow.addEventListener("change", () => {
+  let closed = narrow.matches;
+  try { closed ||= localStorage.getItem("side") === "closed"; } catch {}
+  showSide(!closed);
+});
+showSide(!rootClass.contains("side-closed"));
 
 // The theme button names the theme it switches to. Going back to the system's own
 // theme forgets the choice, so the page follows the system again.
