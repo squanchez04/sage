@@ -50,6 +50,21 @@
   #new-chat { padding-right: 12px; }
   .actions button:hover { background: var(--raised); color: var(--strong); }
 
+  /* The demo bar: what checkout is doing, and a button to break it */
+  #demo { flex: none; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.45; }
+  #demo .column { display: flex; align-items: center; gap: 10px; min-height: 52px; padding-block: 8px; }
+  #demo-text { flex: 1; margin: 0; font-variant-numeric: tabular-nums; }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .healthy .dot { background: var(--accent); }
+  .broken .dot { background: var(--bad); }
+  .waiting .dot { animation: pulse 1.6s ease-in-out infinite; }
+  #demo button { flex: none; height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 8px; background: transparent;
+                 font-weight: 500; white-space: nowrap; color: var(--strong); }
+  #demo button:hover { background: var(--raised); }
+  #demo button.ask { border-color: transparent; background: var(--tint); color: var(--on-tint); }
+  #demo button:disabled { opacity: .5; cursor: default; }
+  @media (prefers-reduced-motion: reduce) { .waiting .dot { animation: none; } }
+
   main { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
   #chat { flex: 1 0 auto; display: flex; flex-direction: column; }
   #welcome { margin: auto 0; padding: 24px 0; }
@@ -149,6 +164,14 @@
     </button>
   </div>
 </header>
+
+<section id="demo" aria-label="Checkout demo">
+  <div class="column">
+    <span class="dot" aria-hidden="true"></span>
+    <p id="demo-text"></p>
+    <button id="demo-button" type="button"></button>
+  </div>
+</section>
 
 <main id="scroller">
   <div id="chat" class="column">
@@ -439,6 +462,7 @@ function setRunning(controller) {
   running = controller;
   $("form").classList.toggle("running", controller !== null);
   $("send").setAttribute("aria-label", controller ? "Stop" : "Send");
+  drawDemo(); // "Ask Sage why" waits while another answer is running
 }
 
 async function send(question) {
@@ -534,6 +558,94 @@ $("question").addEventListener("keydown", (e) => {
 $("examples").addEventListener("click", (e) => {
   if (e.target.matches("button")) send(e.target.textContent);
 });
+
+// The checkout demo. The page asks for checkout's status only after a click, and stops
+// when its fake shoppers stop, so an open tab doesn't keep the free services awake.
+const SHOPPERS_MS = 120_000;    // how long checkout's shoppers run after a break
+const FIRST_LOGS_MS = 10_000;   // about how long its first errors take to reach Sage
+const POLL_MS = 5_000;
+const demo = { phase: "idle", status: null, error: "", brokenAt: 0, run: 0 }; // idle, starting, watching, stopped or failed
+
+function drawDemo() {
+  const { phase, status, error, brokenAt } = demo;
+  const waited = Date.now() - brokenAt;
+  let text = "Checkout is a small demo service. Break it, then ask Sage what went wrong.";
+  let button = "Break it", look = "";
+
+  if (phase === "starting") {
+    text = waited < 3000 ? "Breaking checkout…" : "Waking checkout up. This can take a minute…";
+    look = "waiting";
+  } else if (phase === "failed") {
+    text = error;
+    button = "Try again";
+  } else if (phase === "watching" && !status.broken) {
+    text = `Checkout is healthy again, with ${status.in_use} of ${status.size} connections in use.`;
+    look = "healthy";
+  } else if (phase === "watching" && waited < FIRST_LOGS_MS) {
+    text = "Checkout is broken. Its first errors are on their way to Sage…";
+    button = "Ask Sage why";
+    look = "broken waiting";
+  } else if (phase === "watching") {
+    text = `Checkout is broken, with ${status.in_use} of ${status.size} connections in use.`;
+    button = "Ask Sage why";
+    look = "broken";
+  } else if (phase === "stopped" && status.broken) {
+    text = "Checkout is still broken, but its fake shoppers have stopped.";
+    button = "Restart them";
+    look = "broken";
+  }
+
+  const asks = button === "Ask Sage why";
+  $("demo").className = look;
+  $("demo-text").textContent = text;
+  $("demo-button").textContent = button;
+  $("demo-button").classList.toggle("ask", asks);
+  $("demo-button").disabled = look.includes("waiting") || (asks && running !== null);
+}
+
+async function breakCheckout() {
+  const run = ++demo.run; // stops the checks from an earlier break
+  Object.assign(demo, { phase: "starting", brokenAt: Date.now() });
+  const timer = setInterval(drawDemo, 1000);
+  drawDemo();
+  try {
+    const res = await fetch("/demo/break", { method: "POST" });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail ?? `Could not break checkout (${res.status}).`);
+    Object.assign(demo, { phase: "watching", status: await res.json(), brokenAt: Date.now() });
+    $("announce").textContent = "Checkout is broken";
+    setTimeout(watchCheckout, POLL_MS, run);
+  } catch (err) {
+    const text = err instanceof TypeError ? "Could not reach the server. Please try again." : err.message;
+    Object.assign(demo, { phase: "failed", error: text });
+    $("announce").textContent = text;
+  } finally {
+    clearInterval(timer);
+    drawDemo();
+  }
+}
+
+async function watchCheckout(run) {
+  try {
+    const res = await fetch("/demo/status");
+    const status = res.ok ? await res.json() : null;
+    if (run !== demo.run) return;
+    if (status) {
+      const wasBroken = demo.status.broken;
+      demo.status = status;
+      if (wasBroken && !demo.status.broken) $("announce").textContent = "Checkout is healthy again";
+    }
+  } catch {} // one missed check doesn't matter, the next one follows
+  if (run !== demo.run) return;
+  if (Date.now() - demo.brokenAt < SHOPPERS_MS) setTimeout(watchCheckout, POLL_MS, run);
+  else demo.phase = "stopped";
+  drawDemo();
+}
+
+$("demo-button").addEventListener("click", (e) => {
+  if (e.target.classList.contains("ask")) send("Why is checkout failing, and how do I fix it?");
+  else if (demo.phase !== "starting") breakCheckout();
+});
+drawDemo();
 
 // The theme button names the theme it switches to. Going back to the system's own
 // theme forgets the choice, so the page follows the system again.
