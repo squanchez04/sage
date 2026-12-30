@@ -9,6 +9,7 @@ from limits import UsageLimiter
 from typing import Literal
 from contextlib import asynccontextmanager
 from logs import router as logs_router
+from deploys import router as deploys_router
 from context import ToolContext
 from db import open_db
 
@@ -21,6 +22,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(lifespan=lifespan)
 app.include_router(logs_router)
+app.include_router(deploys_router)
 limiter = UsageLimiter()
 
 app.mount("/static", StaticFiles(directory="static"))
