@@ -252,7 +252,9 @@
     <p id="demo-text"></p>
     <div class="actions-list">
       <button id="demo-shoppers" type="button"><svg aria-hidden="true"><use href="#i-cart"/></svg><span></span></button>
-      <button id="demo-main" type="button"><svg aria-hidden="true"><use/></svg><span></span></button>
+      <button id="demo-spike" type="button"><svg aria-hidden="true"><use href="#i-bolt"/></svg>Traffic spike</button>
+      <button id="demo-break" type="button"><svg aria-hidden="true"><use href="#i-deploy"/></svg>Bad deploy</button>
+      <button id="demo-ask" class="ask" type="button"><svg aria-hidden="true"><use href="#i-chat"/></svg>Ask Sage why</button>
       <button id="demo-check" type="button"><svg aria-hidden="true"><use href="#i-refresh"/></svg>Check status</button>
     </div>
   </section>
@@ -740,9 +742,9 @@ const FIRST_LOGS_MS = 10_000;   // about how long its first errors take to reach
 const WAKE_UP_MS = 90_000;      // a sleeping checkout needs about a minute to start
 const REPAIR_MS = 15 * 60_000;  // then checkout repairs itself, so an old status is wrong
 const POLL_MS = 5_000;
-const HEALTHY_SIZE = 50;         // the pool size checkout starts with
+const HEALTHY_SIZE = 20;         // the pool size checkout starts with
 const demo = {
-  busy: "",        // such as "Breaking" while a click is being handled
+  busy: "",        // such as "Deploying" while a click is being handled
   busySince: 0,
   status: null,    // checkout's last answer
   error: "",
@@ -757,9 +759,11 @@ function drawDemo() {
   const broken = Boolean(!busy && status?.broken);
   const arriving = watching && Date.now() - demo.startedAt < FIRST_LOGS_MS;
   const fresh = broken && arriving;
+  const ordering = Boolean(status && (watching || status.in_use > 0));
+  const big = status?.size > HEALTHY_SIZE; // after a fix, so a spike would do nothing
   const stopped = broken && !watching && status.in_use === 0;
 
-  let state = "Not checked", text = "Send fake shoppers to this live demo service, then break it.";
+  let state = "Not checked", text = "Send fake shoppers to this live demo service, then give it a problem.";
   if (busy) {
     state = busy;
     text = Date.now() - demo.busySince < 3000 ? "Talking to checkout…" : "Checkout was asleep. Waking it up can take a minute…";
@@ -777,8 +781,9 @@ function drawDemo() {
     text = fresh ? "The first errors are on their way to Sage…" : "Orders are failing. It repairs itself within 15 minutes.";
   } else if (status) {
     state = "Healthy";
-    text = status.in_use > 0 ? "Shoppers are ordering, with plenty of free connections."
-      : arriving ? "The first shoppers are arriving…" : "No shoppers right now. Send some, then break it.";
+    text = arriving ? (status.in_use > 0 ? "Shoppers are ordering. Their first logs are on the way to Sage…" : "Shoppers are arriving…")
+      : ordering ? big ? "The bigger pool handles the traffic. It shrinks again after the shoppers leave."
+        : "Shoppers are ordering, and every order works. Now give it a problem." : "No shoppers right now. Send some first.";
   }
 
   $("demo").classList.toggle("broken", broken);
@@ -792,18 +797,19 @@ function drawDemo() {
   document.querySelector(".reading").firstChild.textContent = status ? "Connections in use" : "Database connections";
   drawPool(status);
 
-  // Shoppers come first, so a visitor can see checkout working before breaking it.
+  // The buttons follow the story: send shoppers, cause a problem, ask Sage. Sage compares
+  // the logs from before and after, so the problems wait until the first orders are logged.
   const shoppers = $("demo-shoppers");
   shoppers.hidden = broken && !stopped;
   shoppers.disabled = Boolean(busy || demo.missing || watching);
   shoppers.querySelector("span").textContent = watching ? "Shoppers are ordering" : "Send shoppers";
-
-  // Then the next step: break it, or ask why it broke.
-  const main = $("demo-main");
-  main.classList.toggle("ask", broken);
-  main.querySelector("use").setAttribute("href", broken ? "#i-chat" : "#i-bolt");
-  main.querySelector("span").textContent = broken ? "Ask Sage why" : "Break checkout";
-  main.disabled = Boolean(busy || demo.missing || fresh || (broken && running));
+  for (const problem of [$("demo-spike"), $("demo-break")]) {
+    problem.hidden = broken || !ordering;
+    problem.disabled = Boolean(busy || arriving);
+  }
+  if (big) $("demo-spike").disabled = true;
+  $("demo-ask").hidden = !broken;
+  $("demo-ask").disabled = Boolean(fresh || running);
   $("demo-check").disabled = Boolean(busy || watching); // while watching it updates by itself
 }
 
@@ -863,7 +869,7 @@ function followCheckout() {
   followStatus(++demo.run, 0);
 }
 
-// Sends shoppers or breaks checkout, which brings shoppers too.
+// Sends shoppers or causes a problem, which keeps the shoppers coming.
 async function startDemo(busy, path) {
   const run = await runDemo(busy, () => callDemo(path, "POST"));
   if (!demo.status) return;
@@ -899,8 +905,9 @@ async function watchCheckout(run) {
   drawDemo();
 }
 
-$("demo-main").addEventListener("click", () => {
-  if (!demo.status?.broken) return startDemo("Breaking", "/demo/break");
+$("demo-spike").addEventListener("click", () => startDemo("Starting", "/demo/spike"));
+$("demo-break").addEventListener("click", () => startDemo("Deploying", "/demo/break"));
+$("demo-ask").addEventListener("click", () => {
   if (narrow.matches) showSide(false); // the answer appears behind the column
   send("Why is checkout failing, and how do I fix it?");
 });

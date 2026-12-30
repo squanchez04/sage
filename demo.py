@@ -41,8 +41,12 @@ async def call_checkout(method: str, path: str, seconds: float, **options) -> Ch
 async def send_shoppers() -> CheckoutStatus:
     return await call_checkout("POST", "/traffic", WAKE_UP_SECONDS)   # they order for 2 minutes, a repeat starts the 2 minutes again
 
+@router.post("/spike")
+async def spike_traffic() -> CheckoutStatus:
+    return await call_checkout("POST", "/spike", WAKE_UP_SECONDS)     # more orders than the pool can take
+
 @router.post("/break")
-async def break_checkout() -> CheckoutStatus:
+async def break_checkout() -> CheckoutStatus:                         # a bad deploy that shrinks the pool
     return await call_checkout("POST", "/break", WAKE_UP_SECONDS)   # safe to repeat, a second break changes nothing
 
 @router.get("/status")
