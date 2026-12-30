@@ -25,7 +25,7 @@ def format_rows(rows: list[asyncpg.Record]) -> str:
 async def search_logs(ctx: ToolContext, args: SearchLogsArgs) -> str:
     rows = await ctx.db.fetch(
         """
-        SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"') AS time, service, level, message FROM logs
+        SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS "UTC"') AS time, service, level, message FROM logs
         WHERE ($1::text IS NULL OR service = $1)
           AND ($2::text IS NULL OR level = $2)            
           AND ($3::timestamptz IS NULL OR ts >= $3)
@@ -38,7 +38,7 @@ async def search_logs(ctx: ToolContext, args: SearchLogsArgs) -> str:
 async def list_deploys(ctx: ToolContext, args: ListDeploysArgs) -> str:
     rows = await ctx.db.fetch(
         """
-        SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI "UTC"') AS time, service, version, change FROM deploys
+        SELECT to_char(ts AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS "UTC"') AS time, service, version, change FROM deploys
         WHERE ($1::text IS NULL OR service = $1)
         ORDER BY ts DESC
         LIMIT $2
