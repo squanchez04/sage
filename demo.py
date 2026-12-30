@@ -26,6 +26,8 @@ async def call_checkout(method: str, path: str, seconds: float) -> CheckoutStatu
             while True:
                 try:
                     res = await client.request(method, CHECKOUT_URL + path)
+                    if res.status_code == 429:   # Render limits automatic wake-ups, so more tries won't help
+                        raise HTTPException(429, detail=f"Checkout is asleep. Open {httpx.URL(CHECKOUT_URL).host} in a new tab to wake it, then try again.")
                     res.raise_for_status()
                     return CheckoutStatus.model_validate_json(res.content)
                 except (httpx.HTTPError, ValidationError):
