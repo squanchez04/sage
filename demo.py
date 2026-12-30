@@ -1,0 +1,42 @@
+"""Lets visitors break the checkout service. The browser only talks to Sage, never to checkout."""
+import asyncio
+import os
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, ValidationError
+
+load_dotenv()
+CHECKOUT_URL = os.getenv("CHECKOUT_URL", "").rstrip("/")   # empty turns the demo off
+WAKE_UP_SECONDS = 90                                       # a sleeping checkout needs about a minute to start
+router = APIRouter(prefix="/demo")
+
+class CheckoutStatus(BaseModel):
+    in_use: int
+    size: int
+    broken: bool
+
+async def call_checkout(method: str, path: str, seconds: float) -> CheckoutStatus:
+    """Calls checkout, and keeps trying until the time is up, because it may still be starting."""
+    if not CHECKOUT_URL:
+        raise HTTPException(404, detail="The checkout demo isn't set up here.")
+    try:
+        async with asyncio.timeout(seconds), httpx.AsyncClient(timeout=seconds) as client:
+            while True:
+                try:
+                    res = await client.request(method, CHECKOUT_URL + path)
+                    res.raise_for_status()
+                    return CheckoutStatus.model_validate_json(res.content)
+                except (httpx.HTTPError, ValidationError):
+                    await asyncio.sleep(2)
+    except TimeoutError:
+        raise HTTPException(503, detail="Checkout isn't responding. Please try again in a minute.")
+
+@router.post("/break")
+async def break_checkout() -> CheckoutStatus:
+    return await call_checkout("POST", "/break", WAKE_UP_SECONDS)   # safe to repeat, a second break changes nothing
+
+@router.get("/status")
+async def checkout_status() -> CheckoutStatus:
+    return await call_checkout("GET", "/status", 10)
