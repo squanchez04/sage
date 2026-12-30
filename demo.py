@@ -1,4 +1,4 @@
-"""Lets visitors break the checkout service. The browser only talks to Sage, never to checkout."""
+"""Lets visitors send fake shoppers to the checkout service and break it. The browser only talks to Sage, never to checkout."""
 import asyncio
 import os
 
@@ -36,6 +36,10 @@ async def call_checkout(method: str, path: str, seconds: float, **options) -> Ch
                     await asyncio.sleep(2)
     except TimeoutError:
         raise HTTPException(503, detail="Checkout isn't responding. Please try again in a minute.")
+
+@router.post("/traffic")
+async def send_shoppers() -> CheckoutStatus:
+    return await call_checkout("POST", "/traffic", WAKE_UP_SECONDS)   # they order for 2 minutes, a repeat starts the 2 minutes again
 
 @router.post("/break")
 async def break_checkout() -> CheckoutStatus:

@@ -72,12 +72,12 @@
   .broken .state { color: var(--bad); }
   .waiting .state::before { animation: pulse 1.4s ease-in-out infinite; }
 
-  /* The connection pool, one square per connection. Breaking checkout takes most of them away. */
-  #pool { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; margin-top: 18px; }
-  #pool i { aspect-ratio: 1; border-radius: 4px; background: var(--chip); transition: background .35s, box-shadow .35s; transition-delay: calc(var(--i) * 7ms); }
+  /* The connection pool, one thin bar per connection. Breaking checkout takes most of them away. */
+  #pool { display: flex; gap: 2px; height: 24px; margin-top: 16px; }
+  #pool i { flex: 1; border-radius: 1px; background: light-dark(#d4d4d0, #454543); transition: background .35s, opacity .35s; transition-delay: calc(var(--i) * 7ms); }
   #pool .used { background: var(--accent); }
   .broken #pool .used { background: var(--bad); }
-  #pool .gone { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  #pool .gone { opacity: .35; }
   .busy #pool i { animation: sweep 1.5s ease-in-out infinite; animation-delay: calc(var(--i) * 28ms); }
   @keyframes sweep { 0%, 60%, 100% { opacity: 1; } 30% { opacity: .4; } }
   .reading { display: flex; justify-content: space-between; margin-top: 10px; font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -251,8 +251,8 @@
     <div class="reading"><span>Connections in use</span><b id="demo-connections"></b></div>
     <p id="demo-text"></p>
     <div class="actions-list">
+      <button id="demo-shoppers" type="button"><svg aria-hidden="true"><use href="#i-cart"/></svg><span></span></button>
       <button id="demo-main" type="button"><svg aria-hidden="true"><use/></svg><span></span></button>
-      <button id="demo-again" type="button"><svg aria-hidden="true"><use href="#i-cart"/></svg>Send shoppers again</button>
       <button id="demo-check" type="button"><svg aria-hidden="true"><use href="#i-refresh"/></svg>Check status</button>
     </div>
   </section>
@@ -735,19 +735,19 @@ $("examples").addEventListener("click", (e) => {
 
 // The checkout demo. The page asks for checkout's status only after a click, and stops
 // when its fake shoppers stop, so an open tab doesn't keep the free services awake.
-const WATCH_MS = 125_000;       // checkout's shoppers run for 2 minutes after a break
+const WATCH_MS = 125_000;       // checkout's shoppers run for 2 minutes after a click
 const FIRST_LOGS_MS = 10_000;   // about how long its first errors take to reach Sage
 const WAKE_UP_MS = 90_000;      // a sleeping checkout needs about a minute to start
 const REPAIR_MS = 15 * 60_000;  // then checkout repairs itself, so an old status is wrong
 const POLL_MS = 5_000;
 const HEALTHY_SIZE = 50;         // the pool size checkout starts with
 const demo = {
-  busy: "",        // "Breaking" or "Checking" while a click is being handled
+  busy: "",        // such as "Breaking" while a click is being handled
   busySince: 0,
   status: null,    // checkout's last answer
   error: "",
   missing: false,  // this Sage has no checkout to talk to
-  brokenAt: 0,     // when this page last broke or fixed it
+  startedAt: 0,    // when this page last started the shoppers
   watching: false, // asking for the status every few seconds
   run: 0,          // goes up with every click, so checks from an earlier one stop
 };
@@ -755,10 +755,11 @@ const demo = {
 function drawDemo() {
   const { busy, status, error, watching } = demo;
   const broken = Boolean(!busy && status?.broken);
-  const fresh = broken && watching && Date.now() - demo.brokenAt < FIRST_LOGS_MS;
+  const arriving = watching && Date.now() - demo.startedAt < FIRST_LOGS_MS;
+  const fresh = broken && arriving;
   const stopped = broken && !watching && status.in_use === 0;
 
-  let state = "Not checked", text = "Break this live demo service, then ask Sage what went wrong.";
+  let state = "Not checked", text = "Send fake shoppers to this live demo service, then break it.";
   if (busy) {
     state = busy;
     text = Date.now() - demo.busySince < 3000 ? "Talking to checkout…" : "Checkout was asleep. Waking it up can take a minute…";
@@ -776,7 +777,8 @@ function drawDemo() {
     text = fresh ? "The first errors are on their way to Sage…" : "Orders are failing. It repairs itself within 15 minutes.";
   } else if (status) {
     state = "Healthy";
-    text = status.in_use > 0 ? "Shoppers are ordering, with plenty of free connections." : "Ready for orders. Break it to give Sage a case.";
+    text = status.in_use > 0 ? "Shoppers are ordering, with plenty of free connections."
+      : arriving ? "The first shoppers are arriving…" : "No shoppers right now. Send some, then break it.";
   }
 
   $("demo").classList.toggle("broken", broken);
@@ -790,17 +792,22 @@ function drawDemo() {
   document.querySelector(".reading").firstChild.textContent = status ? "Connections in use" : "Database connections";
   drawPool(status);
 
-  // The first button is always the next step.
+  // Shoppers come first, so a visitor can see checkout working before breaking it.
+  const shoppers = $("demo-shoppers");
+  shoppers.hidden = broken && !stopped;
+  shoppers.disabled = Boolean(busy || demo.missing || watching);
+  shoppers.querySelector("span").textContent = watching ? "Shoppers are ordering" : "Send shoppers";
+
+  // Then the next step: break it, or ask why it broke.
   const main = $("demo-main");
   main.classList.toggle("ask", broken);
   main.querySelector("use").setAttribute("href", broken ? "#i-chat" : "#i-bolt");
   main.querySelector("span").textContent = broken ? "Ask Sage why" : "Break checkout";
   main.disabled = Boolean(busy || demo.missing || fresh || (broken && running));
   $("demo-check").disabled = Boolean(busy || watching); // while watching it updates by itself
-  $("demo-again").hidden = !stopped;
 }
 
-// One square per connection: in use, free, or gone since the pool got smaller.
+// One bar per connection: in use, free, or gone since the pool got smaller.
 function drawPool(status) {
   const size = status?.size ?? HEALTHY_SIZE, total = Math.max(size, HEALTHY_SIZE), pool = $("pool");
   while (pool.children.length > total) pool.lastChild.remove();
@@ -844,9 +851,9 @@ async function runDemo(busy, action) {
   return run;
 }
 
-// Its shoppers run for a while after a break or a fix, so keep the numbers fresh.
-function followStatus(run, wait = POLL_MS) {
-  Object.assign(demo, { watching: true, brokenAt: Date.now() });
+// Its shoppers run for a while after each click, so keep the numbers fresh.
+function followStatus(run, wait = 1000) {
+  Object.assign(demo, { watching: true, startedAt: Date.now() });
   drawDemo();
   setTimeout(watchCheckout, wait, run);
 }
@@ -856,8 +863,9 @@ function followCheckout() {
   followStatus(++demo.run, 0);
 }
 
-async function breakCheckout() {
-  const run = await runDemo("Breaking", () => callDemo("/demo/break", "POST"));
+// Sends shoppers or breaks checkout, which brings shoppers too.
+async function startDemo(busy, path) {
+  const run = await runDemo(busy, () => callDemo(path, "POST"));
   if (!demo.status) return;
   followStatus(run);
   setTimeout(() => {
@@ -886,18 +894,18 @@ async function watchCheckout(run) {
     if (demo.status?.broken && !status.broken) $("announce").textContent = "Checkout is healthy again";
     demo.status = status;
   }
-  demo.watching = Date.now() - demo.brokenAt < WATCH_MS;
+  demo.watching = Date.now() - demo.startedAt < WATCH_MS;
   if (demo.watching) setTimeout(watchCheckout, POLL_MS, run);
   drawDemo();
 }
 
 $("demo-main").addEventListener("click", () => {
-  if (!demo.status?.broken) return breakCheckout();
+  if (!demo.status?.broken) return startDemo("Breaking", "/demo/break");
   if (narrow.matches) showSide(false); // the answer appears behind the column
   send("Why is checkout failing, and how do I fix it?");
 });
 $("demo-check").addEventListener("click", checkCheckout);
-$("demo-again").addEventListener("click", breakCheckout); // it's already broken, so this only brings shoppers
+$("demo-shoppers").addEventListener("click", () => startDemo("Starting", "/demo/traffic"));
 drawDemo();
 
 // The left column. On a narrow window it covers the chat, so it closes like a dialog.
