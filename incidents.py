@@ -11,7 +11,7 @@ class SearchLogsArgs(BaseModel):
     service: str | None = Field(default=None, description="Exact service name, e.g. 'checkout'. Leave out for all services.")
     level: Literal["INFO", "WARN", "ERROR"] | None = Field(default=None, description="Leave out for all levels.")
     since: AwareDatetime | None = Field(default=None, description="Only logs from this time on, e.g. '2026-12-28T10:00:00Z'. Leave out unless the question gives a time.")
-    limit: int = Field(default=20, ge=1, le=50)        # allow only 1 to 50
+    limit: int = Field(default=100, ge=1, le=300)      # one error can fill dozens of lines, and Sage needs the lines before it
 
 class ListDeploysArgs(BaseModel):
     service: str | None = Field(default=None, description="Exact service name, e.g. 'checkout'. Leave out for all services.")
