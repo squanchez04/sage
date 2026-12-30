@@ -17,7 +17,7 @@ class CheckoutStatus(BaseModel):
     size: int
     broken: bool
 
-async def call_checkout(method: str, path: str, seconds: float) -> CheckoutStatus:
+async def call_checkout(method: str, path: str, seconds: float, **options) -> CheckoutStatus:
     """Calls checkout, and keeps trying until the time is up, because it may still be starting."""
     if not CHECKOUT_URL:
         raise HTTPException(404, detail="The checkout demo isn't set up here.")
@@ -25,9 +25,11 @@ async def call_checkout(method: str, path: str, seconds: float) -> CheckoutStatu
         async with asyncio.timeout(seconds), httpx.AsyncClient(timeout=seconds) as client:
             while True:
                 try:
-                    res = await client.request(method, CHECKOUT_URL + path)
+                    res = await client.request(method, CHECKOUT_URL + path, **options)
                     if res.status_code == 429:   # Render limits automatic wake-ups, so more tries won't help
                         raise HTTPException(429, detail=f"Checkout is asleep. Open {httpx.URL(CHECKOUT_URL).host} in a new tab to wake it, then try again.")
+                    if res.is_client_error:      # such as a wrong key, which fails every time
+                        raise HTTPException(502, detail=f"Checkout refused the request ({res.status_code}).")
                     res.raise_for_status()
                     return CheckoutStatus.model_validate_json(res.content)
                 except (httpx.HTTPError, ValidationError):

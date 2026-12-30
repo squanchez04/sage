@@ -162,6 +162,19 @@
   .answer li + li, .answer li > * { margin-top: 6px; }
   .answer li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
   .answer .fix { padding: 16px 20px 18px; border-radius: 14px; background: var(--raised); }
+  /* A proposed fix, at the end of that card */
+  .answer .proposal { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .answer > .proposal { padding: 16px 20px 18px; border: 0; border-radius: 14px; background: var(--raised); }
+  .proposal .change { font-weight: 600; color: var(--strong); }
+  .answer .choices { display: flex; gap: 8px; margin-top: 14px; }
+  .choices button { height: 38px; padding: 0 18px; border: 1px solid var(--line); border-radius: 8px; background: transparent; font-size: 15px; font-weight: 500; color: var(--strong); }
+  .choices button:hover { background: var(--chip); }
+  .choices .approve { border-color: transparent; background: var(--accent); color: var(--bg); }
+  .choices .approve:hover { background: color-mix(in srgb, var(--accent) 88%, var(--strong)); }
+  .choices button:disabled { opacity: .5; cursor: default; }
+  .answer .result:not(:empty) { margin-top: 12px; font-size: 15px; }
+  .result.errors_stopped { color: var(--accent); }
+  .result:is(.still_failing, .failed) { color: var(--bad); }
   .answer a { color: var(--link); text-underline-offset: 2px; }
   .answer blockquote { margin-inline: 0; padding-left: 14px; border-left: 2px solid var(--line); color: var(--muted); }
   .answer hr { margin-top: 24px; border: 0; border-top: 1px solid var(--line); }
@@ -214,6 +227,7 @@
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
   <symbol id="i-think" viewBox="0 0 24 24"><path d="M12 4c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z"/></symbol>
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 19.5 6 15.5 16 5.5l3 3-10 10zM14 7.5l3 3"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.5 6.5a4 4 0 0 1 5-1.2l-2.7 2.7.4 1.8 1.8.4 2.7-2.7a4 4 0 0 1-5.4 4.9L9 19.7a2 2 0 0 1-2.8-2.8l7.3-7.3a4 4 0 0 1 1-3.1z"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#4f7f62"/><path d="M16 6.5V10" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="1.8" fill="#fff"/><rect x="7" y="10" width="18" height="14" rx="5" fill="#fff"/><circle cx="12.5" cy="17" r="2" fill="#4f7f62"/><circle cx="19.5" cy="17" r="2" fill="#4f7f62"/></symbol>
 </svg>
@@ -292,6 +306,7 @@ const TOOL_PROGRESS = {
   search_logs: "Checking logs",
   list_deploys: "Checking deploys",
   search_runbooks: "Searching runbooks",
+  propose_fix: "Preparing a fix",
 };
 
 // What a finished step is called in the list of steps.
@@ -299,9 +314,10 @@ const TOOL_LABEL = {
   search_logs: "Checked logs",
   list_deploys: "Checked deploys",
   search_runbooks: "Searched runbooks",
+  propose_fix: "Proposed a fix",
 };
 
-const STEP_ICON = { search_logs: "logs", list_deploys: "deploy", search_runbooks: "book" };
+const STEP_ICON = { search_logs: "logs", list_deploys: "deploy", search_runbooks: "book", propose_fix: "wrench" };
 
 let pastMessages = [];      // finished questions and answers, oldest first
 let running = null;    // AbortController of the question being answered
@@ -383,6 +399,7 @@ class Turn {
   renderTimer = null;   // set while a redraw is waiting
   thinkingBody = null;  // the thinking block that new pieces go into
   toolCalls = 0;
+  decision = "";        // what happened to the fix it proposed
   doing = "Thinking";   // shown on the folded line while the agent works
   started = Date.now();
 
@@ -421,6 +438,12 @@ class Turn {
     for (const p of this.answer.querySelectorAll(":scope > p")) splitLabel(p);
     markSettings(this.answer);
     groupSections(this.answer);
+    if (this.fix) (this.answer.querySelector(".fix") ?? this.answer).append(this.fix); // at the end of the Fix card
+  }
+
+  showFix(fix) {
+    this.fix = fixCard(fix, (result) => { this.decision = result; });
+    this.drawAnswer();
   }
 
   showAnswer(text) {
@@ -476,6 +499,67 @@ class Turn {
   }
 }
 
+const FIX_RESULT = {
+  approved: "Applying…",
+  applied: "Applied. Watching the logs for 30 seconds…",
+  rejected: "Rejected. Nothing was changed.",
+  expired: "This expired after 10 minutes. Ask again for a new one.",
+  out_of_date: "Not applied, because the value has changed since. Ask again for a new one.",
+  failed: "Checkout didn't confirm the change. Check its status before you try again.",
+  errors_stopped: "Applied, and the errors stopped.",
+  still_failing: "Applied, but checkout is still failing.",
+  no_logs: "Applied, but no new logs arrived to show whether it worked.",
+};
+
+// A fix that Sage proposed. Only a click on Approve changes anything.
+function fixCard(fix, onResult) {
+  const card = element("div", "proposal");
+  const change = element("div", "change", "Set ");
+  change.append(element("code", "", fix.setting), ` on ${fix.service} from ${fix.old_value} to ${fix.new_value}`);
+  const approve = element("button", "approve", "Approve"), reject = element("button", "", "Reject");
+  const buttons = element("div", "choices"), result = element("div", "result");
+  approve.type = reject.type = "button";
+  result.setAttribute("role", "status");
+  buttons.append(approve, reject);
+  card.append(change, buttons, result);
+
+  function draw(text = FIX_RESULT[fix.outcome ?? fix.status] ?? "") {
+    buttons.hidden = fix.status !== "pending";
+    approve.disabled = reject.disabled = false;
+    result.textContent = text;
+    result.className = `result ${fix.outcome ?? fix.status}`;
+    if (fix.status !== "pending") onResult(FIX_RESULT[fix.outcome ?? fix.status]);
+  }
+
+  async function call(path, method) {
+    const res = await fetch(`/fixes/${fix.id}${path}`, { method });
+    if (!res.ok) throw new Error(await errorText(res));
+    fix = await res.json();
+  }
+
+  async function decide(path, doing) {
+    approve.disabled = reject.disabled = true;
+    result.textContent = doing;
+    try {
+      await call(path, "POST");
+      draw();
+    } catch (err) {
+      return draw(err instanceof TypeError ? "Could not reach the server. Please try again." : err.message);
+    }
+    if (fix.status !== "applied") return;
+    followCheckout(); // the panel shows the pool growing back
+    for (let i = 0; i < 12 && !fix.outcome; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      await call("", "GET").catch(() => {}); // one missed check doesn't matter
+    }
+    draw(fix.outcome ? undefined : "Applied. Its result couldn't be checked.");
+  }
+  approve.addEventListener("click", () => decide("/approve", "Applying…"));
+  reject.addEventListener("click", () => decide("/reject", ""));
+  draw();
+  return card;
+}
+
 async function errorText(res) {
   if (res.status === 504) return "Sage ran out of time (504).";
   const raw = await res.text();
@@ -504,6 +588,7 @@ async function readStream(res, turn) {
       // Piece by piece
       if (event.type === "thinking_delta") turn.addToThinking(event.text);
       if (event.type === "answer_delta") turn.addToAnswer(event.text);
+      if (event.type === "fix") turn.showFix(event.fix);
       if (event.type === "done") finished = turn.answerText.trim() !== "";
       // Whole messages
       if (event.type === "thinking") turn.addStep("Thinking", "think").append(event.text.trim());
@@ -520,7 +605,10 @@ async function readStream(res, turn) {
 
 async function ask(question, turn, signal) {
   const recent = pastMessages.slice(-MAX_HISTORY)
-    .map((m) => ({ role: m.role, content: m.content.slice(0, MAX_HISTORY_CHARS) }));
+    .map((m) => {
+      const decision = m.turn?.decision ? `\n\n(Result of the proposed fix: ${m.turn.decision})` : ""; // so Sage knows what was decided
+      return { role: m.role, content: m.content.slice(0, MAX_HISTORY_CHARS - decision.length) + decision };
+    });
   const post = (url) => fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -570,7 +658,7 @@ async function send(question) {
     // Only finished turns go into the history, always as a question with its answer.
     // After "New chat" this turn no longer belongs to the chat on screen.
     if (running === controller) {
-      pastMessages.push({ role: "user", content: question }, { role: "assistant", content: turn.answerText });
+      pastMessages.push({ role: "user", content: question }, { role: "assistant", content: turn.answerText, turn });
     }
     result = "Done";
   } catch (err) {
@@ -659,7 +747,7 @@ const demo = {
   status: null,    // checkout's last answer
   error: "",
   missing: false,  // this Sage has no checkout to talk to
-  brokenAt: 0,     // when this page broke it
+  brokenAt: 0,     // when this page last broke or fixed it
   watching: false, // asking for the status every few seconds
   run: 0,          // goes up with every click, so checks from an earlier one stop
 };
@@ -756,12 +844,22 @@ async function runDemo(busy, action) {
   return run;
 }
 
+// Its shoppers run for a while after a break or a fix, so keep the numbers fresh.
+function followStatus(run, wait = POLL_MS) {
+  Object.assign(demo, { watching: true, brokenAt: Date.now() });
+  drawDemo();
+  setTimeout(watchCheckout, wait, run);
+}
+
+function followCheckout() {
+  Object.assign(demo, { busy: "", error: "", missing: false });
+  followStatus(++demo.run, 0);
+}
+
 async function breakCheckout() {
   const run = await runDemo("Breaking", () => callDemo("/demo/break", "POST"));
   if (!demo.status) return;
-  Object.assign(demo, { watching: true, brokenAt: Date.now() });
-  drawDemo();
-  setTimeout(watchCheckout, POLL_MS, run);
+  followStatus(run);
   setTimeout(() => {
     if (run !== demo.run) return;
     demo.status = null;
@@ -785,7 +883,7 @@ async function watchCheckout(run) {
   const status = await callDemo("/demo/status", "GET").catch(() => null); // one missed check doesn't matter
   if (run !== demo.run) return;
   if (status) {
-    if (demo.status.broken && !status.broken) $("announce").textContent = "Checkout is healthy again";
+    if (demo.status?.broken && !status.broken) $("announce").textContent = "Checkout is healthy again";
     demo.status = status;
   }
   demo.watching = Date.now() - demo.brokenAt < WATCH_MS;

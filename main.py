@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from logs import router as logs_router
 from deploys import router as deploys_router
 from demo import router as demo_router
+from fixes import FIXES_ON, router as fixes_router
 from context import ToolContext
 from db import open_db
 
@@ -25,6 +26,7 @@ app = FastAPI(lifespan=lifespan)
 app.include_router(logs_router)
 app.include_router(deploys_router)
 app.include_router(demo_router)
+app.include_router(fixes_router)
 limiter = UsageLimiter()
 
 app.mount("/static", StaticFiles(directory="static"))
@@ -74,7 +76,9 @@ async def ask_stream(req: AskRequest, request: Request) -> StreamingResponse:
         try:
             async with asyncio.timeout(60):
                 history = [m.model_dump() for m in req.history]
-                async for event in stream_agent(request.app.state.ctx, req.question, history):
+                # a new context for each question, because the fixes it proposes belong to this visitor
+                ctx = ToolContext(db=request.app.state.db, proposed=[] if FIXES_ON else None)
+                async for event in stream_agent(ctx, req.question, history):
                     yield f"data: {json.dumps(event)}\n\n"
         except TimeoutError:
             error = {"type": "error", "text": "Sage ran out of time."}
