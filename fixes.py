@@ -22,6 +22,7 @@ class ProposeFixArgs(BaseModel):
     # the full list of what may ever be changed, whatever the LLM asks for
     service: Literal["checkout"]
     setting: Literal["DB_POOL_SIZE"]
+    failing_value: int = Field(description="The setting's value during the newest errors")
     value: int = Field(ge=1, le=80, description="The new value, e.g. its last good value")
     reason: str = Field(min_length=5, max_length=200, description="One short sentence on why this fixes the problem")
 
@@ -47,6 +48,9 @@ async def propose_fix(ctx: ToolContext, args: ProposeFixArgs) -> str:
         old_value = await current_value(seconds=5)
     except HTTPException as e:
         return f"Not saved, because the current value couldn't be read: {e.detail}"
+    # the logs can be older than the last change, so check that they still describe the running service
+    if old_value != args.failing_value:
+        return f"Not saved, because {args.setting} was changed after these logs: it is {old_value} now, not {args.failing_value}."
     if old_value == args.value:
         return f"Not saved, because {args.setting} is already {old_value}."
     row = await ctx.db.fetchrow(
