@@ -8,6 +8,7 @@ Fix: restore DB_POOL_SIZE to its last good value. Never raise it above 80, becau
 
 Traffic spike: requests still succeeded with the current DB_POOL_SIZE, then errors started when there were more of them.
 An older deploy that lowered DB_POOL_SIZE is not the cause then.
-Check it by comparing the total orders (failed plus succeeded) in log lines from before and after the errors started.
+Check it by comparing the total orders (failed plus succeeded) in the last log lines before the errors with the lines after.
+Leave out older traffic from before the last deploy, because that is a different, earlier event.
 Fix: raise DB_POOL_SIZE to the connections needed plus 25% spare. Never raise it above 80, because Postgres allows 100 connections in total.
 Connections needed = orders per second x seconds that one order holds a connection (0.4 in checkout).
