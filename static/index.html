@@ -39,7 +39,7 @@
          font: 16px/1.625 var(--sans); -webkit-text-size-adjust: 100%; background: var(--bg); color: var(--text); }
   button { font: inherit; color: inherit; cursor: pointer; }
   :is(button, summary, a):focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
-  svg { display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  svg { display: block; flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   /* Everything shares this column: 660px of content, about 80 characters a line */
   .column { width: 100%; max-width: 700px; margin: 0 auto; padding: 0 20px; }
 
@@ -47,43 +47,59 @@
   header { display: flex; align-items: center; justify-content: space-between; flex: none; height: 56px; padding: 0 20px;
            border-bottom: 1px solid var(--line); }
   h1 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 17px; font-weight: 600; color: var(--strong); }
-  .logo { stroke: none; }
+  .logo { width: 28px; height: 28px; stroke: none; }
+  .actions svg { width: 16px; height: 16px; }
   .actions { display: flex; gap: 8px; }
   .actions button { display: flex; align-items: center; gap: 6px; height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px;
                     background: transparent; font-size: 14px; color: var(--text); }
   #new-chat { padding-right: 12px; }
   .actions button:hover { background: var(--raised); color: var(--strong); }
 
-  /* The left column holds the demo controls, one group per topic. On a wide window it sits
-     beside the chat. On a narrow one it slides over it, so the chat never gets squeezed. */
+  /* The left column holds the demo controls, one group per topic. It has no boxes of its own, so it reads
+     as part of the page. On a narrow window it slides over the chat, so the chat never gets squeezed. */
   #page { position: relative; display: flex; flex: 1; min-height: 0; }
-  #side { flex: none; width: 280px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); font-size: 15px; line-height: 1.5; }
+  #side { flex: none; width: 272px; padding: 22px 12px; overflow-y: auto; border-right: 1px solid var(--line); background: var(--bg); font-size: 14px; line-height: 1.5; }
   .side-closed #side { display: none; }
   #scrim { display: none; }
-  .group { padding: 20px; }
-  .group + .group { border-top: 1px solid var(--line); }
-  .group h2 { margin: 0; font-size: 16px; font-weight: 600; color: var(--strong); }
-  .group p { margin: 6px 0 0; text-wrap: pretty; }
-  #demo-status { display: flex; gap: 10px; margin-top: 16px; color: var(--strong); }
-  .dot { flex: none; width: 8px; height: 8px; margin-top: 7px; border-radius: 50%; background: var(--muted); }
-  .healthy .dot { background: var(--accent); }
-  .broken .dot { background: var(--bad); }
-  .waiting .dot { animation: pulse 1.6s ease-in-out infinite; }
-  #demo dl { margin: 12px 0 0; }
-  #demo dl div { display: flex; justify-content: space-between; margin-top: 4px; }
-  #demo dd { margin: 0; font-variant-numeric: tabular-nums; color: var(--strong); }
-  .bar { height: 6px; margin-top: 10px; overflow: hidden; border-radius: 3px; background: var(--chip); }
-  .bar div { height: 100%; border-radius: 3px; background: var(--accent); transition: width .3s; }
-  .broken .bar div { background: var(--bad); }
-  .group button { display: block; width: 100%; height: 40px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px;
-                  background: transparent; font-weight: 500; color: var(--strong); }
-  #demo-main { margin-top: 20px; }
-  .group button:hover { background: var(--raised); }
-  .group button.ask { border-color: transparent; background: var(--tint); color: var(--on-tint); }
-  .group button:disabled { opacity: .5; cursor: default; }
-  .title { display: flex; align-items: center; gap: 12px; }
-  #side-toggle { position: relative; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 8px;
+  .group + .group { margin-top: 32px; }
+  .group > :not(.actions-list) { margin-inline: 10px; }
+  .group-top { display: flex; align-items: center; gap: 10px; }
+  .group-top svg { color: var(--accent); }
+  .group h2 { flex: 1; margin: 0; font-size: 15px; font-weight: 600; color: var(--strong); }
+  .state { display: flex; align-items: center; gap: 7px; color: var(--muted); }
+  .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .healthy .state { color: var(--accent); }
+  .broken .state { color: var(--bad); }
+  .waiting .state::before { animation: pulse 1.4s ease-in-out infinite; }
+
+  /* The connection pool, one square per connection. Breaking checkout takes most of them away. */
+  #pool { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; margin-top: 18px; }
+  #pool i { aspect-ratio: 1; border-radius: 4px; background: var(--chip); transition: background .35s, box-shadow .35s; transition-delay: calc(var(--i) * 7ms); }
+  #pool .used { background: var(--accent); }
+  .broken #pool .used { background: var(--bad); }
+  #pool .gone { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
+  .busy #pool i { animation: sweep 1.5s ease-in-out infinite; animation-delay: calc(var(--i) * 28ms); }
+  @keyframes sweep { 0%, 60%, 100% { opacity: 1; } 30% { opacity: .4; } }
+  .reading { display: flex; justify-content: space-between; margin-top: 10px; font-variant-numeric: tabular-nums; color: var(--muted); }
+  .reading b { font-weight: 600; color: var(--strong); }
+  #demo-text { min-height: 42px; margin-block: 14px 0; }
+
+  .actions-list { margin-top: 12px; }
+  .actions-list button { display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 10px; border: 0; border-radius: 8px;
+                         background: transparent; font-weight: 500; text-align: left; color: var(--strong); }
+  .actions-list button + button { margin-top: 2px; }
+  .actions-list svg { color: var(--muted); }
+  .actions-list button:hover { background: var(--raised); }
+  .actions-list .ask { background: var(--tint); color: var(--on-tint); }
+  .actions-list .ask:hover { background: color-mix(in srgb, var(--tint) 88%, var(--accent)); }
+  .actions-list .ask svg { color: inherit; }
+  .actions-list button:disabled { opacity: .45; background: transparent; cursor: default; }
+  .actions-list .ask:disabled { background: var(--tint); }
+
+  .title { display: flex; align-items: center; gap: 10px; }
+  #side-toggle { position: relative; display: grid; place-items: center; width: 36px; height: 36px; margin-left: -4px; padding: 0; border: 0; border-radius: 8px;
                  background: transparent; }
+  #side-toggle svg { width: 20px; height: 20px; }
   #side-toggle:hover { background: var(--raised); color: var(--strong); }
   /* A red dot on the button while checkout is broken and the column is closed */
   .side-closed #side-toggle.alert::after { content: ""; position: absolute; top: 5px; right: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--bad); }
@@ -91,7 +107,7 @@
     #side { position: absolute; inset: 0 auto 0 0; z-index: 2; width: min(300px, 85vw); }
     :root:not(.side-closed) #scrim { display: block; position: absolute; inset: 0; z-index: 1; background: rgb(0 0 0 / .4); }
   }
-  @media (prefers-reduced-motion: reduce) { .waiting .dot { animation: none; } .bar div { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .waiting .state::before, .busy #pool i { animation: none; } #pool i { transition: none; } }
 
   main { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
   #chat { flex: 1 0 auto; display: flex; flex-direction: column; }
@@ -99,8 +115,9 @@
   #welcome h2 { margin: 0 0 6px; font-size: 26px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; color: var(--strong); }
   #welcome p { margin: 0 0 24px; text-wrap: balance; color: var(--muted); }
   #examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
-  #examples button { padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: transparent;
+  #examples button { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: transparent;
                      font-size: 15px; text-align: left; }
+  #examples svg { color: var(--accent); }
   #examples button:hover { background: var(--raised); }
 
   .turn { padding: 16px 0 32px; }
@@ -113,14 +130,17 @@
                       font-variant-numeric: tabular-nums; }
   .activity summary::-webkit-details-marker { display: none; }
   .activity summary:hover { color: var(--strong); }
-  .activity summary svg { margin-left: -4px; transition: rotate .15s; }
+  .activity summary svg { width: 14px; height: 14px; margin-left: -4px; transition: rotate .15s; }
   .activity[open] summary svg { rotate: 90deg; }
   .working .status { animation: pulse 1.6s ease-in-out infinite; }
   @keyframes pulse { 50% { opacity: .5; } }
   @media (prefers-reduced-motion: reduce) { .working .status { animation: none; } }
-  .steps { margin: 12px 0 22px; padding: 0 0 0 18px; border-left: 2px solid var(--line); list-style: none; }
+  .steps { margin: 12px 0 22px; padding: 0; list-style: none; }
   .steps:empty { display: none; }
-  .steps li + li { margin-top: 14px; }
+  .steps li { position: relative; padding: 0 0 16px 30px; }
+  .steps li:last-child { padding-bottom: 0; }
+  .steps li > svg { position: absolute; top: 2px; left: 0; }
+  .steps li:not(:last-child)::before { content: ""; position: absolute; top: 26px; bottom: 4px; left: 8.5px; width: 1px; background: var(--line); }
   .label { font-weight: 600; color: var(--text); }
   .steps .text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .tool .text { margin-top: 4px; padding: 8px 12px; border-radius: 8px; background: var(--raised);
@@ -170,6 +190,7 @@
   textarea::placeholder { color: var(--muted); opacity: 1; }
   #send { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%;
           background: var(--strong); color: var(--bg); }
+  #send .stop { width: 14px; height: 14px; }
   #send .stop, .running #send .go { display: none; }
   .running #send .stop { display: block; }
   form:not(.running):has(textarea:placeholder-shown) #send { background: var(--chip); color: var(--muted); }
@@ -177,44 +198,51 @@
 </style>
 </head>
 <body>
+<svg hidden>
+  <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9.5 4v16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></symbol>
+  <symbol id="i-cart" viewBox="0 0 24 24"><path d="M3 4h2.2l2.3 11h10.3L20 7.5H6"/><circle cx="9" cy="19.2" r="1.3"/><circle cx="16.5" cy="19.2" r="1.3"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3 5 13.5h6L10 21l9-11h-6.5z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11.5A8 8 0 0 0 5.6 7M4 4v3.5h3.5M4 12.5A8 8 0 0 0 18.4 17M20 20v-3.5h-3.5"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 19.5l1.4-4.6A7.5 7.5 0 1 1 20 11.5z"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></symbol>
+  <symbol id="i-deploy" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4.2 7.6 12 12l7.8-4.4M12 12v9"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 4 4.8v13.4c3-.3 6 .2 8 1.8 2-1.6 5-2.1 8-1.8V4.8c-3-.3-6 .2-8 1.7zM12 6.5V20"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2.5-7 5 14 2.5-7h4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="3"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-think" viewBox="0 0 24 24"><path d="M12 4c.8 4.6 3.4 7.2 8 8-4.6.8-7.2 3.4-8 8-.8-4.6-3.4-7.2-8-8 4.6-.8 7.2-3.4 8-8z"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 19.5 6 15.5 16 5.5l3 3-10 10zM14 7.5l3 3"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect width="32" height="32" rx="9" fill="#4f7f62"/><path d="M16 6.5V10" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="1.8" fill="#fff"/><rect x="7" y="10" width="18" height="14" rx="5" fill="#fff"/><circle cx="12.5" cy="17" r="2" fill="#4f7f62"/><circle cx="19.5" cy="17" r="2" fill="#4f7f62"/></symbol>
+</svg>
+
 <header>
   <div class="title">
-  <button id="side-toggle" type="button" aria-controls="side" aria-label="Demo controls">
-    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
-  </button>
-  <h1>
-    <svg class="logo" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#4f7f62"/><path d="M16 6.5V10" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="6" r="1.8" fill="#fff"/><rect x="7" y="10" width="18" height="14" rx="5" fill="#fff"/><circle cx="12.5" cy="17" r="2" fill="#4f7f62"/><circle cx="19.5" cy="17" r="2" fill="#4f7f62"/></svg>Sage
-  </h1>
+    <button id="side-toggle" type="button" aria-controls="side" aria-label="Demo controls" title="Demo controls"><svg aria-hidden="true"><use href="#i-panel"/></svg></button>
+    <h1><svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg>Sage</h1>
   </div>
   <div class="actions">
-    <button id="new-chat" type="button" hidden>
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>New chat
-    </button>
-    <button id="theme" type="button">
-      <svg id="sun" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-      <svg id="moon" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg>
-      <span></span>
-    </button>
+    <button id="new-chat" type="button" hidden><svg aria-hidden="true"><use href="#i-plus"/></svg>New chat</button>
+    <button id="theme" type="button"><svg aria-hidden="true"><use/></svg><span></span></button>
   </div>
 </header>
 
 <div id="page">
 <aside id="side" aria-label="Demo controls">
   <section id="demo" class="group">
-    <h2>Checkout service</h2>
-    <p>A small demo service with fake shoppers. Break it, then ask Sage what went wrong. It repairs itself after 15 minutes.</p>
-    <div id="demo-status"><span class="dot" aria-hidden="true"></span><span id="demo-text"></span></div>
-    <div id="demo-numbers">
-      <div class="bar" aria-hidden="true"><div></div></div>
-      <dl>
-        <div><dt>Connections in use</dt><dd id="demo-connections"></dd></div>
-        <div><dt>Fake shoppers</dt><dd id="demo-shoppers"></dd></div>
-      </dl>
+    <div class="group-top"><svg aria-hidden="true"><use href="#i-cart"/></svg><h2>Checkout</h2><span id="demo-state" class="state"></span></div>
+    <div id="pool" aria-hidden="true"></div>
+    <div class="reading"><span>Connections in use</span><b id="demo-connections"></b></div>
+    <p id="demo-text"></p>
+    <div class="actions-list">
+      <button id="demo-main" type="button"><svg aria-hidden="true"><use/></svg><span></span></button>
+      <button id="demo-again" type="button"><svg aria-hidden="true"><use href="#i-cart"/></svg>Send shoppers again</button>
+      <button id="demo-check" type="button"><svg aria-hidden="true"><use href="#i-refresh"/></svg>Check status</button>
     </div>
-    <button id="demo-main" type="button"></button>
-    <button id="demo-other" type="button"></button>
   </section>
-  <!-- The next group, such as runbooks, is another <section class="group"> here -->
+  <!-- The next topic, such as runbooks, is another <section class="group"> here -->
 </aside>
 <div id="scrim"></div>
 
@@ -224,10 +252,10 @@
       <h2>What are you investigating?</h2>
       <p>Sage reads the logs, deploys and runbooks for the checkout and payments services.</p>
       <div id="examples">
-        <button type="button">Why is checkout failing?</button>
-        <button type="button">What was deployed most recently?</button>
-        <button type="button">Is payments healthy?</button>
-        <button type="button">How do I fix an expired certificate?</button>
+        <button type="button"><svg aria-hidden="true"><use href="#i-cart"/></svg>Why is checkout failing?</button>
+        <button type="button"><svg aria-hidden="true"><use href="#i-deploy"/></svg>What was deployed most recently?</button>
+        <button type="button"><svg aria-hidden="true"><use href="#i-pulse"/></svg>Is payments healthy?</button>
+        <button type="button"><svg aria-hidden="true"><use href="#i-lock"/></svg>How do I fix an expired certificate?</button>
       </div>
     </section>
     <div id="turns"></div>
@@ -273,6 +301,8 @@ const TOOL_LABEL = {
   search_runbooks: "Searched runbooks",
 };
 
+const STEP_ICON = { search_logs: "logs", list_deploys: "deploy", search_runbooks: "book" };
+
 let pastMessages = [];      // finished questions and answers, oldest first
 let running = null;    // AbortController of the question being answered
 
@@ -281,6 +311,16 @@ function element(tag, className, text = "") {
   el.className = className;
   el.textContent = text; // plain text, never HTML
   return el;
+}
+
+// An icon from the <symbol> list at the top of the page.
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  svg.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
 }
 
 // Models often write a section title as bold text, alone or at the start of a
@@ -351,8 +391,7 @@ class Turn {
     this.activity = element("details", "activity working");
     this.summary = element("summary", "");
     this.status = element("span", "status");
-    this.summary.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
-    this.summary.append(this.status);
+    this.summary.append(icon("chevron"), this.status);
     this.summary.addEventListener("click", () => { follow = false; }); // don't jump away from the steps
     this.steps = element("ol", "steps");
     this.answer = element("div", "answer");
@@ -401,7 +440,7 @@ class Turn {
     if (!this.thinkingBody) {
       text = text.trimStart();
       if (!text) return;
-      this.thinkingBody = this.addStep("Thinking");
+      this.thinkingBody = this.addStep("Thinking", "think");
     }
     this.thinkingBody.append(text); // a string is added as plain text, never as HTML
   }
@@ -409,20 +448,20 @@ class Turn {
   // A tool call means the text so far was a note from this step, not the final
   // answer, so move it up into the steps. New thinking gets its own block.
   addToolCall(event) {
-    if (this.answerText.trim()) this.addStep("Note").append(this.answerText.trim());
+    if (this.answerText.trim()) this.addStep("Note", "note").append(this.answerText.trim());
     this.showAnswer("");
     this.thinkingBody = null;
     this.toolCalls++;
 
     this.showProgress(TOOL_PROGRESS[event.name] ?? `Running ${event.name}`);
-    this.addStep(TOOL_LABEL[event.name] ?? event.name, "tool").append(readableArgs(event.args));
+    this.addStep(TOOL_LABEL[event.name] ?? event.name, STEP_ICON[event.name] ?? "bolt", "tool").append(readableArgs(event.args));
   }
 
   // Adds a labelled row to the steps and returns the element for its text.
-  addStep(label, className = "") {
+  addStep(label, iconName, className = "") {
     const li = element("li", className);
     const body = element("div", "text");
-    li.append(element("div", "label", label), body);
+    li.append(icon(iconName), element("div", "label", label), body);
     this.steps.append(li);
     return body;
   }
@@ -467,7 +506,7 @@ async function readStream(res, turn) {
       if (event.type === "answer_delta") turn.addToAnswer(event.text);
       if (event.type === "done") finished = turn.answerText.trim() !== "";
       // Whole messages
-      if (event.type === "thinking") turn.addStep("Thinking").append(event.text.trim());
+      if (event.type === "thinking") turn.addStep("Thinking", "think").append(event.text.trim());
       if (event.type === "tool") turn.addToolCall(event);
       if (event.type === "answer") { turn.showAnswer(event.text); finished = turn.answerText.trim() !== ""; }
       if (event.type === "error") throw new Error(event.text);
@@ -602,7 +641,8 @@ $("question").addEventListener("keydown", (e) => {
 });
 
 $("examples").addEventListener("click", (e) => {
-  if (e.target.matches("button")) send(e.target.textContent);
+  const button = e.target.closest("button");
+  if (button) send(button.textContent);
 });
 
 // The checkout demo. The page asks for checkout's status only after a click, and stops
@@ -612,11 +652,13 @@ const FIRST_LOGS_MS = 10_000;   // about how long its first errors take to reach
 const WAKE_UP_MS = 90_000;      // a sleeping checkout needs about a minute to start
 const REPAIR_MS = 15 * 60_000;  // then checkout repairs itself, so an old status is wrong
 const POLL_MS = 5_000;
+const HEALTHY_SIZE = 50;         // the pool size checkout starts with
 const demo = {
-  busy: "",        // "Breaking checkout" or "Checking" while a click is being handled
+  busy: "",        // "Breaking" or "Checking" while a click is being handled
   busySince: 0,
   status: null,    // checkout's last answer
   error: "",
+  missing: false,  // this Sage has no checkout to talk to
   brokenAt: 0,     // when this page broke it
   watching: false, // asking for the status every few seconds
   run: 0,          // goes up with every click, so checks from an earlier one stop
@@ -624,38 +666,64 @@ const demo = {
 
 function drawDemo() {
   const { busy, status, error, watching } = demo;
-  const broken = !busy && status?.broken;
+  const broken = Boolean(!busy && status?.broken);
   const fresh = broken && watching && Date.now() - demo.brokenAt < FIRST_LOGS_MS;
-  const shopping = watching || status?.in_use > 0;
+  const stopped = broken && !watching && status.in_use === 0;
 
-  let text = "Not checked yet";
-  if (busy) text = Date.now() - demo.busySince < 3000 ? `${busy}…` : "Waking checkout up. This can take a minute…";
-  else if (error) text = error;
-  else if (fresh) text = "Broken. The first errors are on their way to Sage…";
-  else if (broken) text = "Broken, and orders are failing";
-  else if (status) text = "Healthy";
-  if (broken && !shopping) text = "Broken, but no shoppers are ordering";
-
-  $("demo").classList.toggle("broken", Boolean(broken));
-  $("demo").classList.toggle("healthy", Boolean(!busy && !error && status && !broken));
-  $("demo").classList.toggle("waiting", Boolean(busy || fresh));
-  $("side-toggle").classList.toggle("alert", Boolean(broken));
-  $("demo-text").textContent = text;
-
-  $("demo-numbers").hidden = !status || Boolean(busy || error);
-  if (status) {
-    $("demo-connections").textContent = `${status.in_use} of ${status.size}`;
-    $("demo-shoppers").textContent = shopping ? "Ordering" : "Stopped";
-    $("demo").querySelector(".bar div").style.width = `${100 * status.in_use / status.size}%`;
+  let state = "Not checked", text = "Break this live demo service, then ask Sage what went wrong.";
+  if (busy) {
+    state = busy;
+    text = Date.now() - demo.busySince < 3000 ? "Talking to checkout…" : "Checkout was asleep. Waking it up can take a minute…";
+  } else if (demo.missing) {
+    state = "Not connected";
+    text = "Set CHECKOUT_URL in Sage's environment, then restart Sage.";
+  } else if (error) {
+    state = "No answer";
+    text = error;
+  } else if (stopped) {
+    state = "Broken";
+    text = "Still broken, but the fake shoppers have stopped ordering.";
+  } else if (broken) {
+    state = "Failing";
+    text = fresh ? "The first errors are on their way to Sage…" : "Orders are failing. It repairs itself within 15 minutes.";
+  } else if (status) {
+    state = "Healthy";
+    text = status.in_use > 0 ? "Shoppers are ordering, with plenty of free connections." : "Ready for orders. Break it to give Sage a case.";
   }
 
-  // The first button is always the next step, and the second one never moves.
-  const main = $("demo-main"), other = $("demo-other");
-  main.textContent = broken ? "Ask Sage why" : "Break it";
-  main.classList.toggle("ask", Boolean(broken));
-  main.disabled = Boolean(busy || fresh || (broken && running));
-  other.textContent = broken && !shopping ? "Send shoppers again" : "Check status";
-  other.disabled = Boolean(busy || watching);
+  $("demo").classList.toggle("broken", broken);
+  $("demo").classList.toggle("healthy", Boolean(!busy && status && !broken));
+  $("demo").classList.toggle("busy", Boolean(busy));
+  $("demo").classList.toggle("waiting", Boolean(busy || fresh));
+  $("side-toggle").classList.toggle("alert", broken);
+  $("demo-state").textContent = state;
+  $("demo-text").textContent = text;
+  $("demo-connections").textContent = status ? `${status.in_use} of ${status.size}` : "";
+  document.querySelector(".reading").firstChild.textContent = status ? "Connections in use" : "Database connections";
+  drawPool(status);
+
+  // The first button is always the next step.
+  const main = $("demo-main");
+  main.classList.toggle("ask", broken);
+  main.querySelector("use").setAttribute("href", broken ? "#i-chat" : "#i-bolt");
+  main.querySelector("span").textContent = broken ? "Ask Sage why" : "Break checkout";
+  main.disabled = Boolean(busy || demo.missing || fresh || (broken && running));
+  $("demo-check").disabled = Boolean(busy || watching); // while watching it updates by itself
+  $("demo-again").hidden = !stopped;
+}
+
+// One square per connection: in use, free, or gone since the pool got smaller.
+function drawPool(status) {
+  const size = status?.size ?? HEALTHY_SIZE, total = Math.max(size, HEALTHY_SIZE), pool = $("pool");
+  while (pool.children.length > total) pool.lastChild.remove();
+  while (pool.children.length < total) {
+    const cell = element("i", "");
+    cell.style.setProperty("--i", pool.children.length);
+    pool.append(cell);
+  }
+  [...pool.children].forEach((cell, i) => {
+    cell.className = i >= size ? "gone" : i < (status?.in_use ?? 0) ? "used" : "";
+  });
 }
 
 async function callDemo(path, method) {
@@ -670,7 +738,7 @@ async function callDemo(path, method) {
 // Handles one click: shows that it's busy, then the new status or what went wrong.
 async function runDemo(busy, action) {
   const run = ++demo.run;
-  Object.assign(demo, { busy, busySince: Date.now(), error: "", watching: false });
+  Object.assign(demo, { busy, busySince: Date.now(), error: "", missing: false, watching: false });
   const timer = setInterval(drawDemo, 1000);
   drawDemo();
   try {
@@ -678,6 +746,7 @@ async function runDemo(busy, action) {
     $("announce").textContent = demo.status.broken ? "Checkout is broken" : "Checkout is healthy";
   } catch (err) {
     demo.status = null;
+    demo.missing = err.status === 404;
     demo.error = err instanceof TypeError ? "Could not reach the server. Please try again." : err.message;
     $("announce").textContent = demo.error;
   }
@@ -688,7 +757,7 @@ async function runDemo(busy, action) {
 }
 
 async function breakCheckout() {
-  const run = await runDemo("Breaking checkout", () => callDemo("/demo/break", "POST"));
+  const run = await runDemo("Breaking", () => callDemo("/demo/break", "POST"));
   if (!demo.status) return;
   Object.assign(demo, { watching: true, brokenAt: Date.now() });
   drawDemo();
@@ -729,10 +798,8 @@ $("demo-main").addEventListener("click", () => {
   if (narrow.matches) showSide(false); // the answer appears behind the column
   send("Why is checkout failing, and how do I fix it?");
 });
-$("demo-other").addEventListener("click", () => {
-  if (demo.status?.broken && demo.status.in_use === 0) breakCheckout(); // it's already broken, so this only brings shoppers
-  else checkCheckout();
-});
+$("demo-check").addEventListener("click", checkCheckout);
+$("demo-again").addEventListener("click", breakCheckout); // it's already broken, so this only brings shoppers
 drawDemo();
 
 // The left column. On a narrow window it covers the chat, so it closes like a dialog.
@@ -770,10 +837,9 @@ const isDark = () => rootStyle.colorScheme ? rootStyle.colorScheme === "dark" : 
 
 function drawThemeButton() {
   const next = isDark() ? "Light" : "Dark";
-  $("sun").style.display = isDark() ? "" : "none";
-  $("moon").style.display = isDark() ? "none" : "";
-  $("theme").querySelector("span").textContent = next;
+  $("theme").querySelector("use").setAttribute("href", isDark() ? "#i-sun" : "#i-moon");
   $("theme").setAttribute("aria-label", `${next} mode`);
+  $("theme").querySelector("span").textContent = next;
 }
 $("theme").addEventListener("click", () => {
   const dark = !isDark();
