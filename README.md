@@ -16,15 +16,7 @@ Sage is an AI agent that investigates production incidents. Ask why a service is
 
 ## How it works
 
-```mermaid
-flowchart LR
-    You -->|questions, Approve| Sage[Sage<br>FastAPI + DeepSeek]
-    Sage -->|answer, suggested fix| You
-    Checkout[Checkout<br>Go demo service] -->|logs, deploys| Sage
-    Sage -->|approved fix| Checkout
-    Sage -->|saves and searches| DB[(Postgres<br>logs, deploys)]
-    Sage -->|searches| Runbooks
-```
+![You ask Sage a question. Its agent loop asks an LLM what to do next, searches the logs and deploys in Postgres and the runbooks, and answers with a suggested fix. Only after you click Approve does Sage change the setting in checkout. Checkout sends its logs and deploys to Sage, which saves them in Postgres.](docs/how-it-works.png)
 
 - **An agent loop without a framework.** The model picks the tools and Sage runs them, until it can answer. The answer streams to the page as it's written.
 - **The model can't change anything.** It can only suggest a new value for one allowed setting, within a safe range. The change happens in normal code, after a click on Approve.
@@ -33,9 +25,21 @@ flowchart LR
 
 The orders, their traffic and checkout's connection pool are simulated. The logs, the investigation and the fix are real.
 
+The code:
+
+```
+app/
+  main.py      the web app: the page and the /ask endpoints
+  agent/       the agent loop, its prompts and its tools
+  api/         endpoints for logs, deploys, fixes and the demo buttons
+evals/         the test incidents and the script that runs them
+runbooks/      the documented fixes that Sage searches
+static/        the chat page
+```
+
 ## Evals
 
-`eval.py` asks Sage about 16 incidents with known answers, such as a traffic spike, a bad deploy, a problem that's already fixed, and instructions hidden in a log. Code checks the suggested fix and the tools used. An LLM judge looks for missing facts and made-up details, and is itself tested on handwritten answers.
+`evals/run.py` asks Sage about 16 incidents with known answers, such as a traffic spike, a bad deploy, a problem that's already fixed, and instructions hidden in a log. Code checks the suggested fix and the tools used. An LLM judge looks for missing facts and made-up details, and is itself tested on handwritten answers.
 
 | 176 runs | |
 |---|---|
@@ -45,9 +49,9 @@ The orders, their traffic and checkout's connection pool are simulated. The logs
 The prompts were improved using these same incidents, so this shows how reliable Sage is on them, not on every possible incident.
 
 ```bash
-python eval.py                    # all incidents, 3 times each
-python eval.py "traffic spike"    # one incident
-python eval.py --judge            # test the judge
+python -m evals.run                    # all incidents, 3 times each
+python -m evals.run "traffic spike"    # one incident
+python -m evals.run --judge            # test the judge
 ```
 
 ## Run it locally
