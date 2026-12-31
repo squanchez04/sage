@@ -10,8 +10,8 @@ from dotenv import load_dotenv
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from context import ToolContext
-from demo import CHECKOUT_URL, call_checkout
+from app.agent.context import ToolContext
+from app.api.demo import CHECKOUT_URL, call_checkout
 
 load_dotenv()
 CONFIG_API_KEY = os.getenv("CONFIG_API_KEY", "")           # the same key as in checkout, empty turns fixes off

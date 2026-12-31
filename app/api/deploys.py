@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, Request
 from pydantic import AwareDatetime, BaseModel, Field
 
-from logs import check_key
+from app.api.logs import check_key
 
 router = APIRouter()
 

@@ -1,8 +1,8 @@
-"""Asks Sage every question in eval_cases.py and checks the answers.
+"""Asks Sage every question in cases.py and checks the answers.
 
-    python eval.py              all cases, 3 times each
-    python eval.py spike        only the cases with "spike" in their name
-    python eval.py --judge      test the judge itself, on answers written by hand
+    python -m evals.run              all cases, 3 times each
+    python -m evals.run spike        only the cases with "spike" in their name
+    python -m evals.run --judge      test the judge itself, on answers written by hand
 """
 import asyncio
 import os
@@ -12,21 +12,20 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import asyncpg
 from pydantic import BaseModel, ValidationError
 
-import fixes
-from agent import THINKING_ARGS, client, stream_agent
-from context import ToolContext
-from eval_cases import CASES, JUDGE_CASES, Case, Row
-from runbooks import docs
+from app.agent.agent import THINKING_ARGS, client, stream_agent
+from app.agent.context import ToolContext
+from app.agent.runbooks import docs
+from app.api import fixes
+from app.db import SCHEMA
+from evals.cases import CASES, JUDGE_CASES, Case, Row
 
 RUNS = 3
 AT_ONCE = asyncio.Semaphore(16)        # DeepSeek allows fewer requests at once when the balance is low
 JUDGE_MODEL = "deepseek-flash"         # as good as deepseek-v4-pro in --judge, and cheaper
-SCHEMA = Path(__file__).with_name("schema.sql").read_text()
 
 pool_now: ContextVar[int] = ContextVar("pool_now")
 

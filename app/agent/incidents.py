@@ -4,8 +4,8 @@ from typing import Literal
 import asyncpg
 from pydantic import AwareDatetime, BaseModel, Field
 
-from context import ToolContext
-from db import open_db
+from app.agent.context import ToolContext
+from app.db import open_db
 
 class SearchLogsArgs(BaseModel):
     service: str | None = Field(default=None, description="Exact service name, e.g. 'checkout'. Leave out for all services.")

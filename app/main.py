@@ -3,17 +3,17 @@ from fastapi import FastAPI, HTTPException, Request, Depends
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from agent import run_agent, stream_agent
+from app.agent.agent import run_agent, stream_agent
 from fastapi.responses import StreamingResponse
-from limits import UsageLimiter
+from app.limits import UsageLimiter
 from typing import Literal
 from contextlib import asynccontextmanager
-from logs import router as logs_router
-from deploys import router as deploys_router
-from demo import router as demo_router
-from fixes import FIXES_ON, router as fixes_router
-from context import ToolContext
-from db import open_db
+from app.api.logs import router as logs_router
+from app.api.deploys import router as deploys_router
+from app.api.demo import router as demo_router
+from app.api.fixes import FIXES_ON, router as fixes_router
+from app.agent.context import ToolContext
+from app.db import open_db
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

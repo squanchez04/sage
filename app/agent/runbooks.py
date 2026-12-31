@@ -3,7 +3,7 @@ import numpy as np
 from fastembed import TextEmbedding
 
 MIN_SCORE = 0.6  
-RUNBOOKS_DIR = Path(__file__).parent / "runbooks"
+RUNBOOKS_DIR = Path(__file__).parents[2] / "runbooks"
 model = TextEmbedding("BAAI/bge-small-en-v1.5")
 docs = [p.read_text() for p in sorted(RUNBOOKS_DIR.glob("*.md"))]
 doc_vectors = np.array(list(model.embed(docs)))    # one vector per file
